@@ -1,0 +1,38 @@
+{
+  "url": "http://127.0.0.1:8081/",
+  "viewports": {
+    "desktop": {
+      "width": 1280,
+      "height": 800,
+      "status": 200,
+      "title": "JUPITER GODS",
+      "hasCanvas": false,
+      "bodyTextLen": 167,
+      "bodyTextHash": "eb4da93ae4072639e826e103476da0ea20e1c329f45b37ad4797c70680317ac6",
+      "bodyTextPrefix": "JLP perpetuals · paper book Jupiter Gods Paper Live blocked Desk",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-built.png"
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844,
+      "status": 200,
+      "title": "JUPITER GODS",
+      "hasCanvas": false,
+      "bodyTextLen": 167,
+      "bodyTextHash": "eb4da93ae4072639e826e103476da0ea20e1c329f45b37ad4797c70680317ac6",
+      "bodyTextPrefix": "JLP perpetuals · paper book Jupiter Gods Paper Live blocked Desk",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-built-mobile.png"
+    }
+  },
+  "brandWarnings": [],
+  "authWarnings": [],
+  "verdictFile": "/workspace/screenshots/app-builder-built.json",
+  "divergesFromBaseline": false,
+  "baselineReasons": []
+}
