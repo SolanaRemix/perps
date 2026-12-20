@@ -58,8 +58,15 @@ test("non-.sql entries are dropped (readdir also yields the auth/ directory)", (
 
 test("the auth schema ships outside the globbed directory", () => {
   const migrationsDir = join(projectRoot(), "migrations");
-  assert.deepEqual(pendingMigrations(readdirSync(migrationsDir), []), []);
   assert.ok(readdirSync(join(migrationsDir, "auth")).includes("0001_auth.sql"));
+  const pending = pendingMigrations(readdirSync(migrationsDir), []);
+  const authCopied = existsSync(join(migrationsDir, AUTH_MIGRATION));
+  // Sign-in off: 0001 is not in the glob. Sign-in on: only the copied file is.
+  // App migrations such as 0002/0003 are supposed to live in this directory.
+  assert.equal(
+    pending.filter((row) => row.name === AUTH_MIGRATION).length,
+    authCopied ? 1 : 0,
+  );
 });
 
 test("this workspace's auth schema copy is byte-identical to its source", () => {

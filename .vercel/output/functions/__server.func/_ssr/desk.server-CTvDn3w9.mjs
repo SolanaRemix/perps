@@ -1,5 +1,5 @@
-import { a as MARKETS, c as STRATEGY_VERSION, d as strategyName, i as LEVERAGE_SOURCE, l as assessMarket, n as DEFAULT_POLICY, o as PERPS_API, r as HIGH_RISK_PHRASE, s as STRATEGY_CATALOG, t as ASSETS, u as marketOf } from "./types-OusOOyVk.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/desk.server-DjhuHAuP.js
+import { _ as strategyName, a as MARKETS, c as STRATEGY_VERSION, d as liquidationDistance, f as liquidationPrice, g as stopsFor, h as reviewEntry, i as LEVERAGE_SOURCE, l as assessMarket, m as planningPrice, n as DEFAULT_POLICY, o as PERPS_API, p as openFeeUsd, r as HIGH_RISK_PHRASE, s as STRATEGY_CATALOG, t as ASSETS, u as closeFeeUsd } from "./types-CuwfhZyN.mjs";
+// node_modules/.nitro/vite/services/ssr/assets/desk.server-CTvDn3w9.js
 var _0002_jupiter_gods_default = "create table if not exists users (\n  id text primary key,\n  role text not null default 'operator',\n  created_at timestamptz not null default now()\n);\n\ncreate table if not exists wallets (\n  id text primary key,\n  kind text not null,\n  address text not null,\n  label text,\n  created_at timestamptz not null default now()\n);\n\ncreate table if not exists automation_wallets (\n  id text primary key,\n  address text,\n  status text not null,\n  reason text not null,\n  created_at timestamptz not null default now()\n);\n\ncreate table if not exists signer_authorizations (\n  id text primary key,\n  status text not null,\n  reason text not null,\n  updated_at timestamptz not null default now()\n);\n\ncreate table if not exists strategies (\n  id text primary key,\n  name text not null,\n  summary text not null,\n  enabled boolean not null default false\n);\n\ncreate table if not exists strategy_versions (\n  strategy_id text not null,\n  version text not null,\n  created_at timestamptz not null default now(),\n  primary key (strategy_id, version)\n);\n\ncreate table if not exists market_snapshots (\n  id bigserial primary key,\n  asset text not null,\n  source text not null,\n  price numeric not null,\n  price_change_24h numeric,\n  high_24h numeric,\n  low_24h numeric,\n  volume numeric,\n  observed_at timestamptz not null default now()\n);\n\ncreate index if not exists market_snapshots_asset_time_idx\n  on market_snapshots (asset, observed_at desc);\n\ncreate table if not exists candles (\n  asset text not null,\n  interval text not null,\n  open_time bigint not null,\n  open numeric not null,\n  high numeric not null,\n  low numeric not null,\n  close numeric not null,\n  volume numeric not null,\n  source text not null,\n  primary key (asset, interval, open_time)\n);\n\ncreate table if not exists signals (\n  id text primary key,\n  asset text not null,\n  strategy text not null,\n  side text not null,\n  confidence numeric not null,\n  reason text not null,\n  status text not null,\n  payload jsonb not null,\n  created_at timestamptz not null default now()\n);\n\ncreate table if not exists signal_evaluations (\n  id text primary key,\n  signal_id text,\n  decision text not null,\n  reasons jsonb not null,\n  created_at timestamptz not null default now()\n);\n\ncreate table if not exists risk_profiles (\n  id text primary key,\n  payload jsonb not null,\n  updated_at timestamptz not null default now()\n);\n\ncreate table if not exists automation_policies (\n  id text primary key,\n  payload jsonb not null,\n  updated_at timestamptz not null default now()\n);\n\ncreate table if not exists paper_accounts (\n  id text primary key,\n  cash_usd numeric not null,\n  peak_equity numeric not null,\n  updated_at timestamptz not null default now()\n);\n\ncreate table if not exists positions (\n  id text primary key,\n  venue text not null,\n  asset text not null,\n  side text not null,\n  status text not null,\n  leverage numeric not null,\n  collateral_usd numeric not null,\n  size_usd numeric not null,\n  entry_price numeric not null,\n  mark_price numeric,\n  liquidation_price numeric,\n  stop_price numeric,\n  target_price numeric,\n  strategy text,\n  opened_at timestamptz not null default now(),\n  closed_at timestamptz,\n  close_reason text,\n  realized_pnl numeric,\n  fees_usd numeric not null default 0,\n  deadline_ms bigint,\n  idempotency_key text,\n  payload jsonb not null default '{}'::jsonb\n);\n\ncreate table if not exists orders (\n  id text primary key,\n  position_id text,\n  kind text not null,\n  status text not null,\n  idempotency_key text unique,\n  payload jsonb not null,\n  created_at timestamptz not null default now()\n);\n\ncreate table if not exists executions (\n  id text primary key,\n  order_id text,\n  venue text not null,\n  status text not null,\n  signature text,\n  payload jsonb not null,\n  created_at timestamptz not null default now()\n);\n\ncreate table if not exists trade_history (\n  id text primary key,\n  position_id text not null,\n  asset text not null,\n  side text not null,\n  strategy text,\n  realized_pnl numeric not null,\n  fees_usd numeric not null,\n  opened_at timestamptz not null,\n  closed_at timestamptz not null,\n  close_reason text not null\n);\n\ncreate table if not exists automation_jobs (\n  id text primary key,\n  kind text not null,\n  status text not null,\n  idempotency_key text unique,\n  attempts integer not null default 0,\n  payload jsonb not null default '{}'::jsonb,\n  last_error text,\n  created_at timestamptz not null default now(),\n  updated_at timestamptz not null default now()\n);\n\ncreate table if not exists automation_events (\n  id text primary key,\n  kind text not null,\n  message text not null,\n  payload jsonb not null default '{}'::jsonb,\n  created_at timestamptz not null default now()\n);\n\ncreate table if not exists provider_health (\n  provider text primary key,\n  status text not null,\n  detail text,\n  checked_at timestamptz not null default now()\n);\n\ncreate table if not exists notifications (\n  id text primary key,\n  level text not null,\n  title text not null,\n  body text not null,\n  created_at timestamptz not null default now(),\n  read_at timestamptz\n);\n\ncreate table if not exists audit_logs (\n  id text primary key,\n  action text not null,\n  detail text not null,\n  created_at timestamptz not null default now()\n);\n\ncreate table if not exists system_metrics (\n  id text primary key,\n  name text not null,\n  value numeric not null,\n  recorded_at timestamptz not null default now()\n);\n\ncreate table if not exists equity_points (\n  id bigserial primary key,\n  equity numeric not null,\n  recorded_at timestamptz not null default now()\n);\n\ncreate table if not exists backtest_runs (\n  id text primary key,\n  asset text not null,\n  strategy text not null,\n  trades integer not null,\n  wins integer not null,\n  pnl numeric not null,\n  max_drawdown numeric not null,\n  source text not null,\n  created_at timestamptz not null default now()\n);\n\ncreate table if not exists engine_lock (\n  id text primary key,\n  owner text not null,\n  expires_at timestamptz not null\n);\n\ninsert into signer_authorizations (id, status, reason)\nvalues (\n  'desk',\n  'BLOCKED',\n  'Live signing is blocked. Jupiter position authority is the owner wallet. No narrowly scoped delegate is configured, and this deployment has no KMS or HSM. Private keys are never created or stored here.'\n)\non conflict (id) do nothing;\n\ninsert into automation_wallets (id, address, status, reason)\nvalues (\n  'desk',\n  null,\n  'BLOCKED',\n  'An automation wallet is not created until a user-authorized external signer exists.'\n)\non conflict (id) do nothing;\n";
 var _0003_mainnet_execution_default = "-- Mainnet execution, provider plugins, and SOL billing.\n-- Paper rows are voided, not replayed. Historical paper tables stay in place.\n\nalter table positions add column if not exists signature text;\n\nupdate positions\nset status = 'void_removed_paper',\n    close_reason = 'paper_trading_removed',\n    closed_at = coalesce(closed_at, now())\nwhere venue = 'paper' and status = 'open';\n\ncreate table if not exists provider_plugins (\n  id text primary key,\n  enabled boolean not null default false,\n  status text not null,\n  detail text,\n  last_ok_at timestamptz,\n  updated_at timestamptz not null default now()\n);\n\ncreate table if not exists fee_config (\n  id text primary key,\n  payload jsonb not null,\n  updated_at timestamptz not null default now()\n);\n\ncreate table if not exists billing_ledger (\n  id text primary key,\n  kind text not null,\n  status text not null,\n  usd_amount numeric,\n  sol_amount numeric,\n  sol_usd_rate numeric,\n  rate_source text,\n  rate_at timestamptz,\n  reference text unique,\n  signature text,\n  detail text not null,\n  payload jsonb not null default '{}'::jsonb,\n  created_at timestamptz not null default now()\n);\n\ninsert into fee_config (id, payload)\nvalues (\n  'desk',\n  '{\"planName\":\"Observe\",\"monthlyUsd\":0,\"tradingFeeBps\":0,\"automationFeeUsd\":0,\"treasury\":null,\"note\":\"Platform fees are separate from Jupiter, network, and provider fees. Collateral is never debited for platform fees.\"}'::jsonb\n)\non conflict (id) do nothing;\n\ninsert into provider_plugins (id, enabled, status, detail)\nvalues\n  ('jupiter', true, 'unknown', 'Primary execution venue. No user API key.'),\n  ('solana-rpc', true, 'unknown', 'Mainnet confirmation only. Devnet is rejected.'),\n  ('coingecko', false, 'disabled', 'Optional. Off until you enable it.'),\n  ('gemini', false, 'blocked', 'Credential vault is blocked. No KMS is configured, so keys are not stored.')\non conflict (id) do nothing;\n";
 /**
@@ -176,85 +176,6 @@ if (typeof window === "undefined" && dbSource === "pglite") globalBoot.__pgBoots
 	console.error("[db] PGLite bootstrap failed:", err);
 	throw err;
 });
-function liquidationPrice(entry, leverage, side) {
-	const inv = 1 / leverage;
-	const buffer = .0026;
-	if (side === "long") return entry * (1 - inv + buffer);
-	return entry * (1 + inv - buffer);
-}
-function liquidationDistance(mark, liq, side) {
-	if (!(mark > 0)) return 0;
-	if (side === "long") return (mark - liq) / mark;
-	return (liq - mark) / mark;
-}
-function openFeeUsd(sizeUsd) {
-	return sizeUsd * 6e-4;
-}
-function closeFeeUsd(sizeUsd) {
-	return sizeUsd * 6e-4;
-}
-function reviewEntry(policy, req, positions) {
-	const reasons = [];
-	const spec = marketOf(req.asset);
-	if (policy.emergency) reasons.push("Emergency stop is on. New risk is blocked.");
-	if (policy.engine !== "running" && req.mode === "autopilot") reasons.push("Engine is stopped.");
-	if (policy.haltReason && req.mode === "autopilot") reasons.push(`Halted: ${policy.haltReason}`);
-	if (!policy.markets[req.asset]) reasons.push(`${req.asset} is not an approved market.`);
-	if (!req.markOk) reasons.push("Jupiter mark is down. No new risk.");
-	if (!(req.markPrice > 0)) reasons.push("Mark price is missing.");
-	if (req.markAgeMs > 45e3) reasons.push("Jupiter mark is stale.");
-	if (req.referencePrice == null || req.referenceAgeMs == null) reasons.push("Reference candles are missing. Entries require two sources.");
-	else if (req.referenceAgeMs > 27e5) reasons.push("Reference candles are stale.");
-	else if (Math.abs(req.markPrice - req.referencePrice) / req.markPrice > .02) reasons.push("Jupiter mark and reference close disagree by more than 2%.");
-	if (req.volume24h < policy.minLiquidityUsd) reasons.push("24h Jupiter volume is under the liquidity floor.");
-	if (req.slippageBps > policy.maxSlippageBps) reasons.push("Requested slippage exceeds the slippage cap.");
-	if (req.confidence != null && req.confidence + 1e-9 < policy.minConfidence) reasons.push("Signal confidence is under the minimum.");
-	if (req.leverage < spec.minLeverage - 1e-9 || req.leverage > spec.maxLeverage + 1e-9) reasons.push(`Leverage must sit inside ${spec.minLeverage}x–${spec.maxLeverage}x for this JLP market.`);
-	if (req.mode === "autopilot" && req.leverage > policy.leverageLimit + 1e-9) reasons.push(`Leverage is above the autopilot cap of ${policy.leverageLimit}x.`);
-	if (req.mode === "autopilot" && req.leverage > 10) reasons.push("Autopilot will not use leverage above 10x.");
-	if (req.leverage > 250 || req.leverage < 1.1) reasons.push("Leverage is outside the venue range.");
-	const tight = req.leverage > 5;
-	if (tight && !policy.advancedLeverageAuthorized) reasons.push("Leverage above 5x needs advanced authorization.");
-	if (tight && !policy.highRiskConfirmedAt) reasons.push("Type the high-risk phrase before using leverage above 5x.");
-	if (!(req.collateralUsd >= 10)) reasons.push("Collateral must be at least $10.");
-	if (req.collateralUsd > policy.maxCollateralPerPositionUsd + 1e-6) reasons.push("Collateral is above the per-position maximum.");
-	if (req.collateralUsd > policy.maxTradingCapitalUsd + 1e-6) reasons.push("Collateral is above the authorized trading-capital limit.");
-	const size = req.collateralUsd * req.leverage;
-	const fee = openFeeUsd(size);
-	if (fee > req.collateralUsd * .05 && !policy.highRiskConfirmedAt) reasons.push("Estimated open fee would consume more than 5% of collateral.");
-	if (req.collateralUsd + fee > req.authorizedRemainingUsd + 1e-6) reasons.push("This would exceed authorized trading capital.");
-	const used = positions.reduce((s, p) => s + p.collateralUsd, 0);
-	if (used + req.collateralUsd > policy.collateralLimitUsd + 1e-6) reasons.push("Total collateral limit would be exceeded.");
-	if (used + req.collateralUsd > policy.maxTradingCapitalUsd + 1e-6) reasons.push("Authorized trading capital would be exceeded.");
-	if (positions.length >= policy.maxOpenPositions || req.openPositions >= policy.maxOpenPositions) reasons.push("Open-position limit reached.");
-	if (positions.some((p) => p.asset === req.asset)) reasons.push("This market already has an open position. A second position is blocked.");
-	if (req.assetExposureUsd + size > policy.maxMarketExposureUsd) reasons.push("Market exposure cap would be exceeded.");
-	if (req.tradesToday >= policy.maxDailyTrades) reasons.push("Daily trade count reached.");
-	const liq = liquidationPrice(req.markPrice, req.leverage, req.side);
-	const dist = liquidationDistance(req.markPrice, liq, req.side);
-	if (dist < .001) reasons.push("Liquidation distance is inside noise. Refused.");
-	if (dist * 100 < policy.minLiquidationDistancePct - 1e-9) reasons.push(`Liquidation distance is under the ${policy.minLiquidationDistancePct}% safety floor.`);
-	if (dist < .008 && !policy.highRiskConfirmedAt) reasons.push("Liquidation distance is under 0.8%. High-risk confirmation is required.");
-	return {
-		ok: reasons.length === 0,
-		reasons
-	};
-}
-function stopsFor(entry, side, stopBps, targetBps) {
-	if (side === "long") return {
-		stop: entry * (1 - stopBps / 1e4),
-		target: entry * (1 + targetBps / 1e4)
-	};
-	return {
-		stop: entry * (1 + stopBps / 1e4),
-		target: entry * (1 - targetBps / 1e4)
-	};
-}
-/** Planning estimate only. Jupiter's quote is the executable price, and only after confirmation. */
-function planningPrice(mark, side, slippageBps) {
-	const slip = slippageBps / 1e4;
-	return side === "long" ? mark * (1 + slip) : mark * (1 - slip);
-}
 function unrealizedPnl(position, mark) {
 	return (position.side === "long" ? 1 : -1) * ((mark - position.entryPrice) / position.entryPrice) * position.sizeUsd - closeFeeUsd(position.sizeUsd);
 }

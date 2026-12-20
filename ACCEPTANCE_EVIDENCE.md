@@ -16,3 +16,7 @@ Checked in this workspace. Anything not listed here is not claimed.
 12. Worker state is still the in-process interval plus the Postgres lock. `/api/health` reports it. A separate always-on worker is not deployed.
 13. No mainnet transaction was signed or broadcast from this environment. Live execution remains BLOCKED.
 14. Unit tests live in `src/lib/gods/engine.test.ts`. A green unit run is not mainnet verification.
+15. CI failure on run 50671310385 was `npm test` (9 failures) after typecheck passed. Causes: share-card injector read this repo's `src/lib/og/site.json` and `public/og.jpg` when tests omitted `cwd`, and the migration test required `migrations/` to contain no SQL. After the fix, `scripts/grok-pwa-plugin.test.mjs` and `scripts/migration-plan.test.mjs` were 56/56. `tsc --noEmit` exited 0. GitHub has not re-run yet in this note.
+16. The trade ticket calls `reviewEntry` before enabling "Build unsigned tx". Disabled state is a preview. The server still rejects. No paper fill path was added.
+17. Authentication stays off because `.grok/app-env.json` is pinned and the desk has no per-user rows. Live execution remains BLOCKED, so public real-money trading is not enabled.
+

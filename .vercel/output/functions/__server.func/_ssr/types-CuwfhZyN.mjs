@@ -1,4 +1,4 @@
-// node_modules/.nitro/vite/services/ssr/assets/types-OusOOyVk.js
+// node_modules/.nitro/vite/services/ssr/assets/types-CuwfhZyN.js
 function ema(values, period) {
 	if (values.length < period || period < 1) return null;
 	const k = 2 / (period + 1);
@@ -335,6 +335,85 @@ function ensemble(rows) {
 function strategyName(id) {
 	return STRATEGY_CATALOG.find((s) => s.id === id)?.name ?? id;
 }
+function liquidationPrice(entry, leverage, side) {
+	const inv = 1 / leverage;
+	const buffer = .0026;
+	if (side === "long") return entry * (1 - inv + buffer);
+	return entry * (1 + inv - buffer);
+}
+function liquidationDistance(mark, liq, side) {
+	if (!(mark > 0)) return 0;
+	if (side === "long") return (mark - liq) / mark;
+	return (liq - mark) / mark;
+}
+function openFeeUsd(sizeUsd) {
+	return sizeUsd * 6e-4;
+}
+function closeFeeUsd(sizeUsd) {
+	return sizeUsd * 6e-4;
+}
+function reviewEntry(policy, req, positions) {
+	const reasons = [];
+	const spec = marketOf(req.asset);
+	if (policy.emergency) reasons.push("Emergency stop is on. New risk is blocked.");
+	if (policy.engine !== "running" && req.mode === "autopilot") reasons.push("Engine is stopped.");
+	if (policy.haltReason && req.mode === "autopilot") reasons.push(`Halted: ${policy.haltReason}`);
+	if (!policy.markets[req.asset]) reasons.push(`${req.asset} is not an approved market.`);
+	if (!req.markOk) reasons.push("Jupiter mark is down. No new risk.");
+	if (!(req.markPrice > 0)) reasons.push("Mark price is missing.");
+	if (req.markAgeMs > 45e3) reasons.push("Jupiter mark is stale.");
+	if (req.referencePrice == null || req.referenceAgeMs == null) reasons.push("Reference candles are missing. Entries require two sources.");
+	else if (req.referenceAgeMs > 27e5) reasons.push("Reference candles are stale.");
+	else if (Math.abs(req.markPrice - req.referencePrice) / req.markPrice > .02) reasons.push("Jupiter mark and reference close disagree by more than 2%.");
+	if (req.volume24h < policy.minLiquidityUsd) reasons.push("24h Jupiter volume is under the liquidity floor.");
+	if (req.slippageBps > policy.maxSlippageBps) reasons.push("Requested slippage exceeds the slippage cap.");
+	if (req.confidence != null && req.confidence + 1e-9 < policy.minConfidence) reasons.push("Signal confidence is under the minimum.");
+	if (req.leverage < spec.minLeverage - 1e-9 || req.leverage > spec.maxLeverage + 1e-9) reasons.push(`Leverage must sit inside ${spec.minLeverage}x–${spec.maxLeverage}x for this JLP market.`);
+	if (req.mode === "autopilot" && req.leverage > policy.leverageLimit + 1e-9) reasons.push(`Leverage is above the autopilot cap of ${policy.leverageLimit}x.`);
+	if (req.mode === "autopilot" && req.leverage > 10) reasons.push("Autopilot will not use leverage above 10x.");
+	if (req.leverage > 250 || req.leverage < 1.1) reasons.push("Leverage is outside the venue range.");
+	const tight = req.leverage > 5;
+	if (tight && !policy.advancedLeverageAuthorized) reasons.push("Leverage above 5x needs advanced authorization.");
+	if (tight && !policy.highRiskConfirmedAt) reasons.push("Type the high-risk phrase before using leverage above 5x.");
+	if (!(req.collateralUsd >= 10)) reasons.push("Collateral must be at least $10.");
+	if (req.collateralUsd > policy.maxCollateralPerPositionUsd + 1e-6) reasons.push("Collateral is above the per-position maximum.");
+	if (req.collateralUsd > policy.maxTradingCapitalUsd + 1e-6) reasons.push("Collateral is above the authorized trading-capital limit.");
+	const size = req.collateralUsd * req.leverage;
+	const fee = openFeeUsd(size);
+	if (fee > req.collateralUsd * .05 && !policy.highRiskConfirmedAt) reasons.push("Estimated open fee would consume more than 5% of collateral.");
+	if (req.collateralUsd + fee > req.authorizedRemainingUsd + 1e-6) reasons.push("This would exceed authorized trading capital.");
+	const used = positions.reduce((s, p) => s + p.collateralUsd, 0);
+	if (used + req.collateralUsd > policy.collateralLimitUsd + 1e-6) reasons.push("Total collateral limit would be exceeded.");
+	if (used + req.collateralUsd > policy.maxTradingCapitalUsd + 1e-6) reasons.push("Authorized trading capital would be exceeded.");
+	if (positions.length >= policy.maxOpenPositions || req.openPositions >= policy.maxOpenPositions) reasons.push("Open-position limit reached.");
+	if (positions.some((p) => p.asset === req.asset)) reasons.push("This market already has an open position. A second position is blocked.");
+	if (req.assetExposureUsd + size > policy.maxMarketExposureUsd) reasons.push("Market exposure cap would be exceeded.");
+	if (req.tradesToday >= policy.maxDailyTrades) reasons.push("Daily trade count reached.");
+	const liq = liquidationPrice(req.markPrice, req.leverage, req.side);
+	const dist = liquidationDistance(req.markPrice, liq, req.side);
+	if (dist < .001) reasons.push("Liquidation distance is inside noise. Refused.");
+	if (dist * 100 < policy.minLiquidationDistancePct - 1e-9) reasons.push(`Liquidation distance is under the ${policy.minLiquidationDistancePct}% safety floor.`);
+	if (dist < .008 && !policy.highRiskConfirmedAt) reasons.push("Liquidation distance is under 0.8%. High-risk confirmation is required.");
+	return {
+		ok: reasons.length === 0,
+		reasons
+	};
+}
+function stopsFor(entry, side, stopBps, targetBps) {
+	if (side === "long") return {
+		stop: entry * (1 - stopBps / 1e4),
+		target: entry * (1 + targetBps / 1e4)
+	};
+	return {
+		stop: entry * (1 + stopBps / 1e4),
+		target: entry * (1 - targetBps / 1e4)
+	};
+}
+/** Planning estimate only. Jupiter's quote is the executable price, and only after confirmation. */
+function planningPrice(mark, side, slippageBps) {
+	const slip = slippageBps / 1e4;
+	return side === "long" ? mark * (1 + slip) : mark * (1 - slip);
+}
 var HIGH_RISK_PHRASE = "AUTHORIZE HIGH LEVERAGE";
 function strategies(on) {
 	return {
@@ -382,4 +461,4 @@ var DEFAULT_POLICY = {
 	authorizationStartedAt: null,
 	authorizationExpiresAt: null
 };
-export { MARKETS as a, STRATEGY_VERSION as c, strategyName as d, LEVERAGE_SOURCE as i, assessMarket as l, DEFAULT_POLICY as n, PERPS_API as o, HIGH_RISK_PHRASE as r, STRATEGY_CATALOG as s, ASSETS as t, marketOf as u };
+export { strategyName as _, MARKETS as a, STRATEGY_VERSION as c, liquidationDistance as d, liquidationPrice as f, stopsFor as g, reviewEntry as h, LEVERAGE_SOURCE as i, assessMarket as l, planningPrice as m, DEFAULT_POLICY as n, PERPS_API as o, openFeeUsd as p, HIGH_RISK_PHRASE as r, STRATEGY_CATALOG as s, ASSETS as t, closeFeeUsd as u };

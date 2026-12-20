@@ -9,4 +9,5 @@
 - Platform fees are a separate SOL transfer to a treasury address. They are not deducted from collateral.
 - Gemini API keys are refused rather than encrypted locally, because this process has no KMS.
 - Audit rows are append-only inserts. They are not a tamper-proof external log.
-- One operator shares this desk database. It is not a multi-tenant login product in this build.
+- One operator shares this desk database. It is not a multi-tenant login product in this build. Authentication stays off on purpose: turning it on without `user_id` scoping would only hide a shared book behind a login. Real-money broadcast stays blocked until that isolation exists and a signer is authorized.
+

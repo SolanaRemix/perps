@@ -184,6 +184,7 @@ function readOgSite(cwd = process.cwd()) {
 }
 /** Public path of an on-disk share card, or "" if neither file exists. */
 function ogCardPublicPath(cwd = process.cwd()) {
+	if (!cwd) return "";
 	if (existsSync(join(cwd, "public/og.jpg"))) return "/og.jpg";
 	if (existsSync(join(cwd, "public/og.png"))) return "/og.png";
 	return "";
@@ -289,8 +290,8 @@ function insertBeforeHeadClose(html, snippet) {
 	return insertAfterHeadOpen(html, snippet);
 }
 function normalizeHeadContext(ctx = {}) {
-	const cwd = ctx.cwd ?? process.cwd();
-	const site = applyCustomCardFromFs(ctx.site !== void 0 ? ctx.site : snapshotOgIdentity(cwd).site, cwd);
+	const cwd = typeof ctx.cwd === "string" ? ctx.cwd : "";
+	const site = applyCustomCardFromFs(ctx.site !== void 0 ? ctx.site : cwd ? snapshotOgIdentity(cwd).site : {}, cwd);
 	return {
 		appName: resolveOgTitle(site, ctx.appName ?? "Grok App", ctx.host ?? ""),
 		projectId: ctx.projectId ?? readGrokProjectId(),
