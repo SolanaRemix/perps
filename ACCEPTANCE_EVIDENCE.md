@@ -1,22 +1,18 @@
 # Acceptance evidence
 
-1. Build: recorded after `npm run build` in this workspace.
-2. Mobile UI: browser smoke on a phone-sized viewport.
-3. Wallet: public address only. Seed-like input is rejected in `assertPublicAddress`.
-4. Market data: `GET /v2/market-stats` for the three JLP mints. Prices are not hardcoded.
-5. Jupiter contract: increase requests that do not return `serializedTxBase64` are stored as rejected and are not treated as fills.
-6. Manual trade construction: paper fill and unsigned proposal are separate actions.
-7. Real signing: BLOCKED. No signature column is written for paper or proposals.
-8. Transaction confirmation: not claimed. There is no broadcast.
-9. Position reconciliation: paper book is read back from `positions` on every tick.
-10. Worker restart: tick state is in Postgres. The interval is re-armed by the next read.
-11. Risk limits: server `reviewEntry` / `planTick`. Unit tests cover daily loss, stale marks, disagreement, leverage phrase, and duplicates.
-12. Full automation authorization: paper only, 24h expiry, explicit start.
-13. Automatic close: stop, liquidation, max hold, and flatten.
-14. Conditional reopen: unit test. Off, and conditional-after-stop, do not open.
-15. Emergency: unit test plus the Emergency control. Clearing it does not start the engine.
-16. Audit: `audit_logs`, `orders`, `executions`, `trade_history`, `automation_events`.
-17. Backups: not tested. Preview database is in-memory. Deployed Neon backups are a platform concern.
-18. Deployment health: `/api/health` reports worker state. Cloud Run is not provisioned.
-19. Tests: `src/lib/gods/engine.test.ts`.
-20. Docs match this build. Live trading is not marked VERIFIED.
+Checked in this workspace. Anything not listed here is not claimed.
+
+1. Paper mode is gone from the desk. `fillPaper` is not exported. The header says Mainnet and Live blocked. Open rows with `venue = 'paper'` are voided and are not shown as positions.
+2. Jupiter `GET /v2/market-stats` for SOL returned a live price string (not a hardcoded mark) during this session. `GET /v2/pool-info` returned liquidity and borrow fields. `GET /v2/positions` for the wrapped-SOL mint returned `{ dataList: [], count: 0 }`.
+3. The OpenAPI document embedded at `https://perps-api.jup.ag/v2/docs` lists `/positions/increase`, `/positions/decrease`, `/tpsl`, `/trades`, `/positions/close-all`, and `/transaction/execute`. Increase requires `serializedTxBase64` before this app stores an unsigned build. Execute requires a signed transaction and returns a txid, which this app does not treat as EXECUTED.
+4. `classifyExecution` unit checks: no signature is BLOCKED; a confirmed signature without a position match is CONFIRMED_UNRECONCILED; only confirmation plus reconciliation is EXECUTED.
+5. `assertMainnetUrl` rejects a devnet host and a non-https Jupiter URL.
+6. Capital review rejects collateral above authorized remaining capital.
+7. Risk still blocks stale marks, daily-loss halt, duplicate idempotency keys, emergency entries, and reopen-after-stop.
+8. Wallet input still rejects seed-like strings in `assertPublicAddress`.
+9. Custody copy states non-custodial watch and that delegated signing is blocked. No private key is generated.
+10. Provider catalog links to Jupiter developers, Solana RPC docs, CoinGecko, and Gemini. Gemini test throws and does not persist a key.
+11. SOL quotes use the Jupiter SOL mark, store USD, rate, SOL amount, and a reference. Status stays BLOCKED when no treasury is set. PAID is written only after a parsed mainnet system transfer covers the quoted lamports. That path was not exercised with a real payment.
+12. Worker state is still the in-process interval plus the Postgres lock. `/api/health` reports it. A separate always-on worker is not deployed.
+13. No mainnet transaction was signed or broadcast from this environment. Live execution remains BLOCKED.
+14. Unit tests live in `src/lib/gods/engine.test.ts`. A green unit run is not mainnet verification.

@@ -1,28 +1,28 @@
 # Runbook
 
-## Start
+## Arm signals
 
-Open the desk. The first read fetches Jupiter, stores candles, and arms a 15s tick.
+1. Save a public watch address on System. Do not paste a seed.
+2. Set maximum trading capital on Capital. That number is the hard cap.
+3. Approve markets and strategies.
+4. Press Arm signals. Authorization lasts 24 hours. Broadcast stays blocked.
 
-## Arm paper trading
+## When something looks wrong
 
-1. Setup: confirm collateral, daily loss, and an autopilot cap at or below 10x.
-2. Autopilot: enable markets and strategies. Default is SOL and trend.
-3. Leave reopen off unless you want another entry after a target.
-4. Press Start paper. Authorization lasts 24 hours.
+- Jupiter down: new builds are rejected. Open positions are left untouched.
+- Stale mark or a 2% disagreement with the reference close: no new intent.
+- Emergency: blocks entries and reopens. It does not sign a close. Clear emergency leaves the engine stopped.
+- A signature that is missing on mainnet stays SUBMITTED.
+- A successful signature whose Jupiter position does not match stays CONFIRMED_UNRECONCILED, not EXECUTED.
 
-## Stop
+## Close
 
-Stop entries keeps protective exits. Emergency blocks new risk and reopens. Flatten closes paper positions at the current Jupiter mark. Clear emergency does not start the engine.
+Build close or TP/SL from Capital. Sign that transaction in your own wallet, then paste the signature on System. The position is not closed in this app until Jupiter's book agrees.
 
-## If marks disagree
+## Fees
 
-Entries stop until the Jupiter mark and the 15m reference close are within 2%. Existing paper stops still evaluate when the mark is fresh.
+Default platform fee is zero. Setting a treasury and a USD fee only affects the next quote. Verify payment after the SOL transfer confirms. Admin fee edits do not seize collateral.
 
-## If the process restarts
+## What this process is not
 
-Open positions, cash, and the policy are in the database. Pressing nothing leaves the engine in whatever state was saved. A dead `automation_jobs` row older than two minutes is marked dead on the next tick and is not retried blindly.
-
-## Live trades
-
-Do not expect any. There is no signer.
+The worker is inside this server. If the server stops, ticks stop until the next boot. There is no separate always-on worker and no KMS signer to add without new infrastructure.

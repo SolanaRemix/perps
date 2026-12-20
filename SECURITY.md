@@ -1,12 +1,12 @@
 # Security
 
-- No seed phrase field. Input containing whitespace or the words seed, mnemonic, or private is rejected.
-- No private key generation, no plaintext key column, no client-side trading authority.
-- Jupiter responses are proposals. `executions.signature` stays null.
-- Risk checks run on the server before a paper open.
-- Idempotency keys on `orders` suppress a second open for the same asset, strategy, side, and 4-hour bucket.
-- Proposal route is limited to 8 requests a minute in the server process.
-- Emergency stop is durable. Clearing it does not resume trading.
-- Authorization to open paper risk expires 24 hours after Start.
-- Platform login and RBAC are not armed. The desk is single-operator. Do not put personal data in it.
-- Secrets are not committed. Do not add a `.env` file here.
+- No seed phrase is requested or stored. `assertPublicAddress` and `assertSolanaSignature` reject whitespace and seed-like text.
+- Private keys are not created. Frontend code never receives a signing secret. Unsigned transactions are base64 builds from Jupiter, not keys.
+- Custody is a non-custodial watch. Delegated background signing is blocked. The app does not call itself non-custodial while also holding a signer, because it holds no signer.
+- Devnet, testnet, and localhost RPC or perps URLs throw before a request.
+- Risk checks run on the server before an increase transaction is built.
+- Capital limits are server-side. Fee configuration cannot change them.
+- Platform fees are a separate SOL transfer to a treasury address. They are not deducted from collateral.
+- Gemini API keys are refused rather than encrypted locally, because this process has no KMS.
+- Audit rows are append-only inserts. They are not a tamper-proof external log.
+- One operator shares this desk database. It is not a multi-tenant login product in this build.

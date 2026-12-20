@@ -19,6 +19,9 @@ export type Policy = {
   haltReason: string | null;
   strategies: Record<StrategyId, boolean>;
   markets: Record<Asset, boolean>;
+  /** Hard ceiling the AI cannot raise. This is not a wallet balance. */
+  maxTradingCapitalUsd: number;
+  maxCollateralPerPositionUsd: number;
   collateralLimitUsd: number;
   leverageLimit: number;
   advancedLeverageAuthorized: boolean;
@@ -32,10 +35,13 @@ export type Policy = {
   maxSlippageBps: number;
   minLiquidityUsd: number;
   maxDailyTrades: number;
+  minLiquidationDistancePct: number;
+  minConfidence: number;
+  cooldownAfterCloseMinutes: number;
+  cooldownAfterLossMinutes: number;
   reopen: "off" | "conditional";
   authorizationStartedAt: string | null;
   authorizationExpiresAt: string | null;
-  paperEquitySeed: number;
 };
 
 export const HIGH_RISK_PHRASE = "AUTHORIZE HIGH LEVERAGE";
@@ -60,6 +66,8 @@ export const DEFAULT_POLICY: Policy = {
   haltReason: null,
   strategies: strategies("trend"),
   markets: { SOL: true, ETH: false, BTC: false },
+  maxTradingCapitalUsd: 1000,
+  maxCollateralPerPositionUsd: 250,
   collateralLimitUsd: 1000,
   leverageLimit: 2,
   advancedLeverageAuthorized: false,
@@ -73,10 +81,13 @@ export const DEFAULT_POLICY: Policy = {
   maxSlippageBps: 50,
   minLiquidityUsd: 500_000,
   maxDailyTrades: 12,
+  minLiquidationDistancePct: 8,
+  minConfidence: 0.55,
+  cooldownAfterCloseMinutes: 30,
+  cooldownAfterLossMinutes: 120,
   reopen: "off",
   authorizationStartedAt: null,
   authorizationExpiresAt: null,
-  paperEquitySeed: 10_000,
 };
 
 export type Mark = {
@@ -148,16 +159,17 @@ export type Assessment = {
 };
 
 export type BookState = {
+  /** Remaining authorized capital, not a custodied balance. */
   cashUsd: number;
   positions: Position[];
 };
 
-export type PaperAction =
+export type IntentAction =
   | { type: "open"; draft: OpenDraft }
   | { type: "close"; positionId: string; price: number; reason: string };
 
 export type TickPlan = {
-  actions: PaperAction[];
+  actions: IntentAction[];
   notes: string[];
   haltReason: string | null;
   assessments: Array<Assessment & { asset: Asset }>;
@@ -165,6 +177,7 @@ export type TickPlan = {
 
 export type MarketView = {
   asset: Asset;
+  mint: string;
   price: number | null;
   change24h: number | null;
   high24h: number | null;
@@ -177,24 +190,32 @@ export type MarketView = {
   referencePrice: number | null;
   referenceSource: string | null;
   agreement: "agree" | "diverge" | "single" | "down";
+  longLiquidityUsd: number | null;
+  shortLiquidityUsd: number | null;
+  longBorrowPct: number | null;
+  shortBorrowPct: number | null;
+  openFeePercent: number | null;
+  tradeable: boolean;
 };
 
 export type PositionView = {
   id: string;
-  asset: Asset;
-  side: Side;
+  asset: Asset | string;
+  side: Side | string;
   leverage: number;
   collateralUsd: number;
   sizeUsd: number;
   entryPrice: number;
   markPrice: number | null;
   liquidationPrice: number;
-  stopPrice: number;
-  targetPrice: number;
+  stopPrice: number | null;
+  targetPrice: number | null;
   strategy: string;
   unrealizedUsd: number | null;
   distancePct: number | null;
   openedAt: string;
+  source: "jupiter" | "reconciled";
+  tpsl: string;
 };
 
 export type SignalView = {
@@ -210,49 +231,82 @@ export type SignalView = {
   decision: string;
 };
 
-export type ProposalView = {
+export type ExecutionView = {
   id: string;
   status: string;
+  kind: string;
   detail: string;
   txPreview: string | null;
   fullTx: string | null;
+  signature: string | null;
   at: string;
+};
+
+export type ProviderView = {
+  id: string;
+  name: string;
+  description: string;
+  registrationUrl: string;
+  docsUrl: string;
+  required: boolean;
+  needsKey: boolean;
+  enabled: boolean;
+  status: string;
+  detail: string;
+  features: string;
+};
+
+export type BillingView = {
+  planName: string;
+  monthlyUsd: number;
+  tradingFeeBps: number;
+  automationFeeUsd: number;
+  treasury: string | null;
+  blocker: string | null;
+  note: string;
+  rows: {
+    id: string;
+    status: string;
+    detail: string;
+    usd: number | null;
+    sol: number | null;
+    signature: string | null;
+    at: string;
+  }[];
 };
 
 export type DeskView = {
   generatedAt: string;
-  mode: "paper";
-  liveExecution: "BLOCKED";
+  mode: "mainnet";
+  network: "solana-mainnet-beta";
+  liveExecution: "BLOCKED" | "READY";
   blockReason: string;
+  custody: { model: string; delegatedSigner: "BLOCKED"; disclosure: string };
   worker: { running: boolean; lastTickAt: string | null; tickCount: number; lastNote: string | null };
-  provider: { jupiter: "up" | "down"; candles: "up" | "down"; detail: string };
+  provider: { jupiter: "up" | "down"; candles: "up" | "down"; rpc: "up" | "down" | "unknown"; detail: string };
   markets: MarketView[];
   policy: Policy;
-  account: {
-    cashUsd: number;
-    equityUsd: number;
-    lockedUsd: number;
-    unrealizedUsd: number;
-    realizedUsd: number;
-    peakUsd: number;
-    drawdownPct: number;
+  capital: {
+    authorizedUsd: number;
+    allocatedUsd: number;
     availableUsd: number;
+    atRiskUsd: number;
+    unrealizedUsd: number | null;
+    realizedUsd: number;
+    reservedUsd: number;
+    source: string;
   };
   positions: PositionView[];
   signals: SignalView[];
   events: { id: string; message: string; at: string }[];
   notifications: { id: string; level: string; title: string; body: string; at: string }[];
   wallet: { address: string | null };
-  jupiterPositions: {
-    ok: boolean;
-    detail: string;
-    rows: { asset: string; side: string; sizeUsd: string; leverage: string; pnl: string }[];
-  };
+  providerTrades: { action: string; asset: string; side: string; fee: string; at: string }[];
   series: Record<Asset, { t: number; c: number }[]>;
-  equity: { t: number; e: number }[];
-  performance: { strategy: string; trades: number; wins: number; pnl: number }[];
-  proposals: ProposalView[];
-  backtest: {
+  executions: ExecutionView[];
+  providers: ProviderView[];
+  billing: BillingView;
+  study: {
     asset: string;
     strategy: string;
     trades: number;
@@ -264,4 +318,3 @@ export type DeskView = {
   } | null;
   authorization: string;
 };
-

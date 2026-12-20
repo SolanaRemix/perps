@@ -1,23 +1,38 @@
 # JUPITER GODS V1.0.0
 
-Single-operator Solana perpetuals desk for Jupiter JLP markets (SOL, ETH, wBTC).
+Mainnet-only desk for Jupiter JLP perpetuals (SOL, ETH, wBTC). This file is the implementation contract for the app that is actually running. It is not a claim that every external production gate is verified.
+
+## Execution rule
+
+A quote, a serialized transaction, an API response, or a submitted signature is not a completed trade. The only status that means a trade happened is `EXECUTED`, and it requires both a successful Solana mainnet confirmation and a matching Jupiter position read.
+
+If signing is unavailable the desk shows **BLOCKED — LIVE EXECUTION UNAVAILABLE**. It does not open a simulated position, invent a balance, or label a study as profit.
 
 ## What is real
 
-- Live marks from `GET https://perps-api.jup.ag/v2/market-stats`.
-- 15m reference candles from Binance, with Coinbase as fallback. Entries require both the Jupiter mark and the reference close to agree within 2%.
-- Nine deterministic strategies. The ensemble does not accept text as an order.
-- Server-side risk limits, idempotency keys, paper position lifecycle, stops, targets, max hold, flatten, emergency stop, and conditional reopen.
-- Unsigned Jupiter increase proposals via `POST /v2/positions/increase`. A response is stored as a proposal. It is not broadcast.
+- Jupiter `GET /v2/market-stats`, `GET /v2/pool-info`, `GET /v2/positions`, `GET /v2/trades`.
+- Unsigned builds from `POST /v2/positions/increase`, `/positions/decrease`, `/positions/close-all`, and `/tpsl`, using the fields in the published OpenAPI document served at `https://perps-api.jup.ag/v2/docs`.
+- Optional relay of an already-signed transaction through `POST /v2/transaction/execute`. The returned txid is `SUBMITTED` until `getTransaction` succeeds.
+- Mainnet RPC genesis check (`5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d`). Devnet, testnet, and localhost URLs are rejected.
+- User capital limits enforced before any build. Authorized capital is not the wallet balance.
+- Deterministic strategies plus a risk engine. An AI-style signal cannot bypass the risk engine.
+- Public watch address only. No seed phrase, no private key, no delegated signer.
 
 ## What is blocked
 
-Live autonomous signing. Jupiter position authority is the owner wallet. This deployment has no KMS/HSM and does not generate or store private keys. A connected browser wallet cannot sign after the tab closes. Status: BLOCKED.
+- Autonomous signing. No KMS, HSM, MPC, or embedded signer is configured. A browser wallet cannot sign after the tab closes, so the worker never broadcasts.
+- Gemini credentials. There is no KMS, so keys are not stored and the provider cannot be marked connected.
+- Platform SOL charges. Quotes are real against the Jupiter SOL mark, but nothing is credited unless a mainnet transfer to the configured treasury is confirmed. The default fee is zero. No treasury is shipped in the repo.
+- Production acceptance. Live signing, custody, and a controlled mainnet fill have not been externally verified.
 
-Autopilot leverage is capped at 10x. 250x exists only on the manual ticket after the phrase `AUTHORIZE HIGH LEVERAGE`, and only as paper or as an unsigned proposal. JLP documentation lists 1.1x–250x for SOL, ETH, and wBTC. Beta markets are out of scope.
+## Network
 
-## Operating mode
+Production calls use `https://perps-api.jup.ag/v2`. The OpenAPI server field inside that document says `/v1`; both prefixes answer on the same host. This app does not call devnet.
 
-Default mode is paper. The in-process worker ticks about every 15 seconds while this Node server is alive, and each desk read also ticks. State is Postgres (Neon when deployed, embedded Postgres in preview). Restart recovers from the database. This is not a separate Cloud Run service.
+## Markets
 
-No profit is promised.
+Discovered markets are the three JLP mints in `src/lib/gods/markets.ts`. A market is tradeable only when `market-stats` returns a positive price. There is no invented `getMarkets` endpoint.
+
+## Custody
+
+Non-custodial watch. The platform does not claim a delegated or custodial signer. Background automation that needs a signature stays blocked instead of bypassing the wallet.

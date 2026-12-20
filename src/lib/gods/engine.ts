@@ -1,10 +1,10 @@
 import { assessMarket } from "./strategies.ts";
 import {
   closeFeeUsd,
-  fillPrice,
   liquidationDistance,
   liquidationPrice,
   openFeeUsd,
+  planningPrice,
   reviewEntry,
   stopsFor,
 } from "./risk.ts";
@@ -15,7 +15,7 @@ import type {
   ClosedTrade,
   Mark,
   OpenDraft,
-  PaperAction,
+  IntentAction,
   Policy,
   Position,
   PriorClose,
@@ -55,9 +55,10 @@ export function equityOf(book: BookState, marks: TickInput["marks"]): number {
   return book.cashUsd + locked + u;
 }
 
-export function applyActions(
+/** Historical-study accounting. Never used to record a live or displayed fill. */
+export function applyStudyActions(
   book: BookState,
-  actions: PaperAction[],
+  actions: IntentAction[],
   now: number,
   id: () => string = () => crypto.randomUUID(),
 ): { book: BookState; closed: ClosedTrade[] } {
@@ -119,24 +120,24 @@ export function applyActions(
 
 function exitReason(p: Position, mark: number, now: number): string | null {
   if (p.side === "long") {
-    if (mark <= p.liquidationPrice) return "liquidation";
-    if (mark <= p.stopPrice) return "stop";
-    if (now >= p.deadline) return "max_hold";
-    if (mark >= p.targetPrice) return "target";
+    if (p.liquidationPrice > 0 && mark <= p.liquidationPrice) return "liquidation";
+    if (p.stopPrice > 0 && mark <= p.stopPrice) return "stop";
+    if (p.deadline > 0 && now >= p.deadline) return "max_hold";
+    if (p.targetPrice > 0 && mark >= p.targetPrice) return "target";
     return null;
   }
-  if (mark >= p.liquidationPrice) return "liquidation";
-  if (mark >= p.stopPrice) return "stop";
-  if (now >= p.deadline) return "max_hold";
-  if (mark <= p.targetPrice) return "target";
+  if (p.liquidationPrice > 0 && mark >= p.liquidationPrice) return "liquidation";
+  if (p.stopPrice > 0 && mark >= p.stopPrice) return "stop";
+  if (p.deadline > 0 && now >= p.deadline) return "max_hold";
+  if (p.targetPrice > 0 && mark <= p.targetPrice) return "target";
   return null;
 }
 
-const BLOCK_REOPEN = new Set(["stop", "liquidation", "max_hold", "emergency", "flatten"]);
+const BLOCK_REOPEN = new Set(["stop", "liquidation", "max_hold", "emergency", "flatten", "liq_distance"]);
 
 export function planTick(input: TickInput): TickPlan {
   const notes: string[] = [];
-  const actions: PaperAction[] = [];
+  const actions: IntentAction[] = [];
   const assessments: Array<Assessment & { asset: Asset }> = [];
   const closedAssets = new Map<Asset, string>();
 
@@ -149,7 +150,21 @@ export function planTick(input: TickInput): TickPlan {
   for (const position of input.book.positions) {
     const mark = input.marks[position.asset];
     if (!mark?.ok || !(mark.price > 0) || input.now - mark.observedAt > 180_000) {
-      notes.push(`${position.asset} mark unavailable. Position ${position.id} left open.`);
+      notes.push(`${position.asset} mark unavailable. Live position left untouched.`);
+      continue;
+    }
+    const dist = liquidationDistance(mark.price, position.liquidationPrice, position.side);
+    if (position.liquidationPrice > 0 && dist * 100 < input.policy.minLiquidationDistancePct) {
+      actions.push({
+        type: "close",
+        positionId: position.id,
+        price: mark.price,
+        reason: "liq_distance",
+      });
+      closedAssets.set(position.asset, "liq_distance");
+      notes.push(
+        `${position.asset} liquidation distance ${(dist * 100).toFixed(2)}% is under the safety floor. Close intent only.`,
+      );
       continue;
     }
     const reason = exitReason(position, mark.price, input.now);
@@ -160,9 +175,10 @@ export function planTick(input: TickInput): TickPlan {
     }
     actions.push({ type: "close", positionId: position.id, price: mark.price, reason });
     closedAssets.set(position.asset, reason);
+    notes.push(`${position.asset} ${reason} is a close intent. It is not a fill.`);
   }
 
-  const preview = applyActions(input.book, actions, input.now, () => "preview");
+  const preview = applyStudyActions(input.book, actions, input.now, () => "preview");
   const realizedToday =
     input.realizedTodayUsd + preview.closed.reduce((s, t) => s + t.realizedPnlUsd, 0);
   const realizedWeek =
@@ -195,13 +211,14 @@ export function planTick(input: TickInput): TickPlan {
   if (!allowEntries) {
     if (input.policy.emergency) notes.push("Emergency: entries and reopens are blocked.");
     else if (halt) notes.push(halt);
-    else notes.push("Engine is not running. Protective exits still apply.");
+    else notes.push("Engine is not running. Existing live positions are not simulated closed.");
     return { actions, notes, haltReason: halt, assessments };
   }
 
   const candidates: Array<{ asset: Asset; assessment: Assessment; confidence: number }> = [];
   for (const row of assessments) {
     if (!row.actionable || row.side === "flat") continue;
+    if (row.confidence + 1e-9 < input.policy.minConfidence) continue;
     if (!input.policy.markets[row.asset]) continue;
     if (!input.policy.strategies[row.strategy]) continue;
     candidates.push({ asset: row.asset, assessment: row, confidence: row.confidence });
@@ -231,6 +248,14 @@ export function planTick(input: TickInput): TickPlan {
     ];
     const last = prior.sort((a, b) => b.closedAt - a.closedAt)[0];
     if (last) {
+      const age = input.now - last.closedAt;
+      const loss = last.reason === "stop" || last.reason === "liquidation" || last.reason === "liq_distance";
+      const cooldownMs =
+        (loss ? input.policy.cooldownAfterLossMinutes : input.policy.cooldownAfterCloseMinutes) * 60_000;
+      if (age >= 0 && age < cooldownMs) {
+        notes.push(`${candidate.asset} is inside the ${loss ? "loss" : "close"} cooldown.`);
+        continue;
+      }
       if (input.policy.reopen === "off") {
         notes.push(`${candidate.asset} reopen is off after ${last.reason}.`);
         continue;
@@ -256,7 +281,11 @@ export function planTick(input: TickInput): TickPlan {
     const riskBudget = Math.max(10, Math.min(cash * 0.004, input.policy.dailyLossLimitUsd * 0.25));
     let size = riskBudget / Math.max(stopPct, 0.002);
     let collateral = size / leverage;
-    const room = input.policy.collateralLimitUsd - preview.book.positions.reduce((s, p) => s + p.collateralUsd, 0);
+    const room = Math.min(
+      input.policy.collateralLimitUsd - preview.book.positions.reduce((s, p) => s + p.collateralUsd, 0),
+      input.policy.maxCollateralPerPositionUsd,
+      input.policy.maxTradingCapitalUsd,
+    );
     if (collateral > room) {
       collateral = room;
       size = collateral * leverage;
@@ -279,17 +308,19 @@ export function planTick(input: TickInput): TickPlan {
         side,
         leverage,
         collateralUsd: collateral,
+        slippageBps: Math.min(input.policy.maxSlippageBps, 50),
         markPrice: mark.price,
         volume24h: mark.volume24h,
         referencePrice: mark.referencePrice,
         markAgeMs: input.now - mark.observedAt,
         referenceAgeMs: mark.referenceAt == null ? null : input.now - mark.referenceAt,
         markOk: mark.ok,
-        cashUsd: cash,
+        authorizedRemainingUsd: cash,
         openPositions: preview.book.positions.length + opens,
         assetExposureUsd: exposure,
         tradesToday: input.tradesToday + opens,
         mode: "autopilot",
+        confidence: candidate.confidence,
       },
       preview.book.positions,
     );
@@ -297,7 +328,7 @@ export function planTick(input: TickInput): TickPlan {
       notes.push(`${candidate.asset} ${candidate.assessment.strategy}: ${decision.reasons[0]}`);
       continue;
     }
-    const entry = fillPrice(mark.price, side);
+    const entry = planningPrice(mark.price, side, Math.min(input.policy.maxSlippageBps, 50));
     const { stop, target } = stopsFor(
       entry,
       side,
@@ -318,7 +349,7 @@ export function planTick(input: TickInput): TickPlan {
       deadline: input.now + candidate.assessment.maxHoldMinutes * 60_000,
       openFeeUsd: openFeeUsd(size),
       idempotencyKey: key,
-      slippageBps: 4,
+      slippageBps: Math.min(input.policy.maxSlippageBps, 50),
     };
     actions.push({ type: "open", draft });
     keys.add(key);
@@ -327,7 +358,7 @@ export function planTick(input: TickInput): TickPlan {
     opens += 1;
     const dist = liquidationDistance(entry, draft.liquidationPrice, side);
     notes.push(
-      `Open ${side} ${candidate.asset} via ${candidate.assessment.strategy} at ${leverage}x. Liq distance ${(dist * 100).toFixed(2)}%.`,
+      `Risk approved an intent to open ${side} ${candidate.asset} via ${candidate.assessment.strategy} at ${leverage}x. Liq distance ${(dist * 100).toFixed(2)}%. Not a fill.`,
     );
   }
 
@@ -354,6 +385,7 @@ export function planManual(input: {
   const exposure = input.book.positions
     .filter((p) => p.asset === input.asset)
     .reduce((s, p) => s + p.sizeUsd, 0);
+  const slippageBps = Math.min(input.policy.maxSlippageBps, 100);
   const decision = reviewEntry(
     { ...input.policy, engine: "running", haltReason: null },
     {
@@ -361,14 +393,14 @@ export function planManual(input: {
       side: input.side,
       leverage: input.leverage,
       collateralUsd: input.collateralUsd,
+      slippageBps,
       markPrice: input.mark.price,
       volume24h: input.mark.volume24h,
       referencePrice: input.mark.referencePrice,
       markAgeMs: input.now - input.mark.observedAt,
-      referenceAgeMs:
-        input.mark.referenceAt == null ? null : input.now - input.mark.referenceAt,
+      referenceAgeMs: input.mark.referenceAt == null ? null : input.now - input.mark.referenceAt,
       markOk: input.mark.ok,
-      cashUsd: input.book.cashUsd,
+      authorizedRemainingUsd: input.book.cashUsd,
       openPositions: input.book.positions.length,
       assetExposureUsd: exposure,
       tradesToday: input.tradesToday,
@@ -377,7 +409,7 @@ export function planManual(input: {
     input.book.positions,
   );
   if (!decision.ok) return { ok: false, reasons: decision.reasons };
-  const entry = fillPrice(input.mark.price, input.side);
+  const entry = planningPrice(input.mark.price, input.side, slippageBps);
   const { stop, target } = stopsFor(entry, input.side, 80, 160);
   const size = input.collateralUsd * input.leverage;
   return {
@@ -396,7 +428,7 @@ export function planManual(input: {
       deadline: input.now + 240 * 60_000,
       openFeeUsd: openFeeUsd(size),
       idempotencyKey: `manual:${input.asset}:${input.side}:${input.now}`,
-      slippageBps: 4,
+      slippageBps,
     },
   };
 }
@@ -430,9 +462,13 @@ export function runBacktest(input: {
     highRiskConfirmedAt: input.policy.highRiskConfirmedAt ?? new Date(0).toISOString(),
     advancedLeverageAuthorized: true,
     leverageLimit: Math.min(input.policy.leverageLimit, 3),
+    minLiquidationDistancePct: Math.min(input.policy.minLiquidationDistancePct, 8),
+    cooldownAfterCloseMinutes: 0,
+    cooldownAfterLossMinutes: 0,
   };
-  let book: BookState = { cashUsd: policy.paperEquitySeed, positions: [] };
-  let peak = policy.paperEquitySeed;
+  const seed = policy.maxTradingCapitalUsd;
+  let book: BookState = { cashUsd: seed, positions: [] };
+  let peak = seed;
   let maxDd = 0;
   let streak = 0;
   let trades = 0;
@@ -465,7 +501,7 @@ export function runBacktest(input: {
       closesThisAuthorization: closes,
     });
     if (policy.engine === "stopped") break;
-    const applied = applyActions(book, plan.actions, bar.openTime);
+    const applied = applyStudyActions(book, plan.actions, bar.openTime);
     book = applied.book;
     for (const t of applied.closed) {
       trades += 1;
@@ -483,9 +519,14 @@ export function runBacktest(input: {
     if (plan.haltReason) policy.engine = "stopped";
   }
   const end = input.candles[input.candles.length - 1];
-  const flat = applyActions(
+  const flat = applyStudyActions(
     book,
-    book.positions.map((p) => ({ type: "close" as const, positionId: p.id, price: end.close, reason: "backtest_end" })),
+    book.positions.map((p) => ({
+      type: "close" as const,
+      positionId: p.id,
+      price: end.close,
+      reason: "study_end",
+    })),
     end.openTime,
   );
   let pnl = 0;
@@ -494,7 +535,8 @@ export function runBacktest(input: {
     trades += 1;
     if (t.realizedPnlUsd >= 0) wins += 1;
   }
-  const openPnl = flat.book.cashUsd - policy.paperEquitySeed;
+  const openPnl = flat.book.cashUsd - seed;
+  void pnl;
   return {
     trades,
     wins,

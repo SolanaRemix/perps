@@ -1,0 +1,118 @@
+JUPITER GODS — MAINNET REAL-TRADING ENFORCEMENT
+
+Final Production Follow-Up Directive
+
+Continue implementing the existing JUPITER GODS V1.0.0 codebase. Inspect the current repository and implement the following requirements directly. Preserve all completed work and fix only missing or incomplete functionality.
+
+1. REMOVE PAPER TRADING COMPLETELY
+
+* Remove paper-trading mode, simulated orders, mock executions, fake balances, demo positions, and simulated P&L.
+* Do not silently fall back to simulation when a provider, wallet, RPC, or API is unavailable.
+* Never display a simulated trade as a real trade.
+* If real execution is unavailable, show an explicit BLOCKED — LIVE EXECUTION UNAVAILABLE status.
+
+2. REAL SOLANA MAINNET ONLY
+
+* Configure production execution for Solana Mainnet.
+* Use official Jupiter Perpetuals API endpoints and supported transaction flows.
+* Implement real market discovery, market statistics, liquidity checks, position quotes, increase/decrease, close, and TP/SL operations supported by the current official API.
+* Build dedicated backend provider adapters for every supported live provider.
+* Verify each provider’s actual API, authentication, network, supported markets, execution capabilities, and transaction requirements.
+* Never invent endpoints or claim unsupported integrations work.
+* Separate Mainnet and Devnet configurations. Production trading must reject Devnet endpoints and Devnet assets.
+
+3. REAL EXECUTION AND CONFIRMATION
+
+Every live trade must follow this complete execution chain:
+
+1. Receive fresh market data and AI signal.
+2. Validate market liquidity, price impact, spread, fees, and quote freshness.
+3. Apply deterministic risk-engine approval.
+4. Check the user’s available funds and configured maximum capital.
+5. Obtain a fresh executable provider quote.
+6. Validate the transaction and destination.
+7. Obtain authorized wallet/smart-wallet signing.
+8. Submit the transaction to Solana Mainnet.
+9. Wait for on-chain confirmation.
+10. Reconcile the transaction signature, actual position, collateral, fees, and execution price.
+11. Update the database and user dashboard using confirmed results.
+12. Write an immutable execution and audit record.
+
+A quote, generated transaction, API response, or submitted signature is NOT proof of a completed trade. Only confirmed and reconciled execution may receive the EXECUTED status.
+
+4. REAL AUTONOMOUS AI TRADING
+
+* AI continuously evaluates live market conditions and identifies potential entries and exits.
+* Users configure their own maximum trading capital and risk limits.
+* The system must never exceed the user’s authorized capital limit.
+* AI can open, manage, reduce, close, and conditionally reopen positions using real execution adapters.
+* Reopening requires a fresh signal, fresh quote, cooldown completion, sufficient available capital, and full risk-engine approval.
+* Never use martingale, uncontrolled averaging, or automatic revenge trading.
+* Use persistent backend workers, not browser-dependent automation.
+
+5. LIQUIDATION AND CAPITAL PROTECTION
+
+* Zero liquidation risk cannot be guaranteed in leveraged trading.
+* Minimize liquidation risk through conservative leverage, collateral checks, liquidation-distance thresholds, volatility monitoring, and automatic risk reduction or position closure where supported.
+* Reject trades when liquidity, price impact, slippage, data freshness, or liquidation-distance requirements fail.
+* Implement emergency stop, provider outage protection, stale-price protection, execution reconciliation, and user-controlled automation pause.
+* The deterministic risk engine has final approval authority over AI signals.
+
+6. REAL SMART WALLET AND SECURITY
+
+* Implement secure per-user wallet integration with authorized Mainnet transaction signing.
+* Support a secure delegated or embedded signer for background automation only where the wallet architecture and provider explicitly support it.
+* Use audited KMS/HSM-backed key protection or an equivalent secure custody architecture.
+* Never expose plaintext private keys, seed phrases, or signing secrets to frontend code, logs, analytics, or AI prompts.
+* Never request or store a user’s existing seed phrase.
+* Enforce user authorization, withdrawal restrictions, spending limits, revocation, session security, and immutable audit logs.
+* Clearly disclose whether the wallet is custodial, non-custodial, or delegated. Never misrepresent custody.
+* If authorized background signing is not available, block autonomous live execution rather than bypassing wallet security.
+
+7. REAL PROVIDER PLUGINS
+
+* Users must be able to enable or disable supported providers from their own dashboard.
+* Show each provider’s official registration URL, API documentation, supported features, and credential requirements.
+* Users provide their own provider credentials where required.
+* Encrypt provider credentials using secure server-side key management.
+* Implement real connection tests, health checks, authentication validation, and error reporting.
+* Do not display a provider as connected until its connection has been verified.
+
+8. REAL SOL PLATFORM BILLING
+
+* Implement actual SOL-based platform fee payments.
+* Separate platform fees from Jupiter protocol fees, network fees, and third-party provider fees.
+* Verify payment transactions on Solana Mainnet before crediting or activating paid services.
+* Maintain an auditable payment ledger, fee configuration, payment references, and reconciliation.
+* Admin fee changes must be transparent and must not silently alter existing user agreements or deduct unauthorized trading collateral.
+
+9. PRODUCTION ACCEPTANCE GATES
+
+Do not mark the release production-ready until all of the following are externally verified:
+
+* [ ]	No paper trading or simulated execution remains.
+* [ ]	Mainnet RPC and provider connections are verified.
+* [ ]	Jupiter Perpetuals adapter works against the current official API.
+* [ ]	Real wallet authorization and transaction signing work.
+* [ ]	Real transaction submission and confirmation work.
+* [ ]	Position state reconciles with actual on-chain/provider data.
+* [ ]	Capital limits and risk controls are enforced server-side.
+* [ ]	Autonomous worker survives restarts and provider outages.
+* [ ]	Provider plugins securely store and validate credentials.
+* [ ]	SOL billing is verified on-chain.
+* [ ]	Security, authorization, tenant isolation, and audit tests pass.
+* [ ]	Mainnet integration tests pass using explicitly authorized test transactions and controlled capital.
+* [ ]	Deployment, monitoring, rollback, and incident procedures are verified.
+
+10. IMPLEMENTATION RULES
+
+* Update MASTER_SPEC.md, IMPLEMENTATION_STATUS.md, ACCEPTANCE_EVIDENCE.md, API documentation, database schema, and security documentation.
+* Preserve the existing repository, users, database, and completed implementation.
+* No mock providers, fake balances, placeholder integrations, fabricated test results, or false completion claims.
+* Mark each feature IMPLEMENTED, INTEGRATED, TESTED, VERIFIED, or BLOCKED with evidence.
+* Continue implementing and testing until all feasible production requirements are complete.
+* If a real provider credential, wallet authorization, external approval, or infrastructure permission is missing, identify the exact blocker. Do not fake success.
+
+FINAL RELEASE TARGET: JUPITER GODS V1.0.0 — REAL SOLANA MAINNET TRADING ONLY.
+
+The application must either execute and verify authorized real transactions or clearly report why execution is blocked. Never silently substitute paper trading.

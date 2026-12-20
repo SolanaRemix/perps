@@ -18,11 +18,12 @@ export const CLOSE_FEE_BPS = 6;
 /**
  * Maintenance buffer used by the local liquidation model.
  * Jupiter's published liquidation uses the pool's maintenance schedule; this
- * 20 bps model is an estimate for paper distance, not an on-chain proof.
+ * 20 bps model is a local distance estimate for risk rejection.
+ * Jupiter's quote liquidation price is authoritative when a transaction is built.
  */
 export const MAINT_BPS = 20;
 
-/** Adverse paper fill. Entries worse than the policy slippage cap are refused. */
+/** Planning slippage used only inside historical studies. Live quotes use the user's cap. */
 export const PAPER_SLIPPAGE_BPS = 4;
 
 export const ASSETS = ["SOL", "ETH", "BTC"] as const;

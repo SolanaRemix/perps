@@ -1,4 +1,4 @@
-// node_modules/.nitro/vite/services/ssr/assets/types-qup471Sq.js
+// node_modules/.nitro/vite/services/ssr/assets/types-OusOOyVk.js
 function ema(values, period) {
 	if (values.length < period || period < 1) return null;
 	const k = 2 / (period + 1);
@@ -359,6 +359,8 @@ var DEFAULT_POLICY = {
 		ETH: false,
 		BTC: false
 	},
+	maxTradingCapitalUsd: 1e3,
+	maxCollateralPerPositionUsd: 250,
 	collateralLimitUsd: 1e3,
 	leverageLimit: 2,
 	advancedLeverageAuthorized: false,
@@ -372,9 +374,12 @@ var DEFAULT_POLICY = {
 	maxSlippageBps: 50,
 	minLiquidityUsd: 5e5,
 	maxDailyTrades: 12,
+	minLiquidationDistancePct: 8,
+	minConfidence: .55,
+	cooldownAfterCloseMinutes: 30,
+	cooldownAfterLossMinutes: 120,
 	reopen: "off",
 	authorizationStartedAt: null,
-	authorizationExpiresAt: null,
-	paperEquitySeed: 1e4
+	authorizationExpiresAt: null
 };
 export { MARKETS as a, STRATEGY_VERSION as c, strategyName as d, LEVERAGE_SOURCE as i, assessMarket as l, DEFAULT_POLICY as n, PERPS_API as o, HIGH_RISK_PHRASE as r, STRATEGY_CATALOG as s, ASSETS as t, marketOf as u };

@@ -9,7 +9,7 @@ export const Route = createRootRoute({
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { title: "JUPITER GODS" },
-      { name: "description", content: "Paper autopilot desk for Jupiter perpetuals. Live signing stays blocked." },
+      { name: "description", content: "Mainnet-only Jupiter perpetuals desk. Live broadcast stays blocked until a signature is confirmed and reconciled." },
       { name: "theme-color", content: "#080a0e" },
     ],
     links: [

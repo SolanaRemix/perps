@@ -1,25 +1,23 @@
 # API
 
-Base for venue calls: `https://perps-api.jup.ag/v2`.
-
-| Call | Use |
-| --- | --- |
-| `GET /market-stats?mint=` | Mark, 24h change, high, low, volume |
-| `GET /positions?walletAddress=` | Read-only positions for a saved public address |
-| `POST /positions/increase` | Build an unsigned increase proposal |
-
-The desk does not call close, TPSL, or limit-order routes yet. Those remain PLANNED. A successful increase body is stored in `orders` with status `unsigned_proposal` and is not submitted to an RPC.
-
-App server functions (same origin, no client-supplied user id):
+Server functions in `src/lib/gods/api.ts`. All of them return the desk view or throw a visible error. None of them mark a trade executed from a quote.
 
 - `getDesk`
-- `updatePolicy`
+- `updatePolicy` — user capital and risk limits. The engine cannot raise `maxTradingCapitalUsd`.
 - `startAutopilot` / `stopAutopilot`
-- `tripEmergency` / `liftEmergency`
-- `flattenBook`
-- `saveWallet`
-- `requestProposal`
-- `fillPaper`
-- `runBacktest`
+- `tripEmergency` / `liftEmergency` — clearing the stop does not start the engine.
+- `requestProposal` — risk check, then unsigned Jupiter increase. Status `AWAITING_SIGNATURE` or `REJECTED`.
+- `closeOne` / `closeAll` — unsigned decrease or close-all. Positions stay open.
+- `protectPosition` — unsigned TP/SL. Not active until confirmed on the position.
+- `submitSignature` — mainnet `getTransaction`, then Jupiter position reconciliation.
+- `relaySigned` — `POST /transaction/execute` with a user-signed payload, then the same confirmation.
+- `saveWallet` — public address only.
+- `setProvider` / `testProvider`
+- `saveFees` — future quotes only. Does not accept a capital field and does not touch collateral.
+- `quoteFee` / `verifyFee`
+- `runBacktest` — historical study label. Not account P&L.
 
-`GET /api/health` arms the worker and returns tick counters.
+Health: `GET /api/health`.
+
+Jupiter base: `https://perps-api.jup.ag/v2`.
+Mainnet RPC: `https://api.mainnet-beta.solana.com`, rejected unless genesis matches mainnet-beta.

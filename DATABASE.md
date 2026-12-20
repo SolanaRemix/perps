@@ -1,15 +1,13 @@
 # Database
 
-Schema: `migrations/0002_jupiter_gods.sql`.
+Schema is `migrations/0002_jupiter_gods.sql` plus `migrations/0003_mainnet_execution.sql`. Preview uses embedded Postgres. Deploy uses `DATABASE_URL` when it is set.
 
-Applied to embedded Postgres in preview and to Neon when the app is deployed with a database.
+`0003` adds `provider_plugins`, `fee_config`, and `billing_ledger`. It voids open `venue = 'paper'` positions. It does not drop `paper_accounts`. Those rows are no longer read as capital or as a book.
 
-Tables from the product list are present: users, wallets, automation_wallets, signer_authorizations, strategies, strategy_versions, market_snapshots, signals, signal_evaluations, positions, orders, executions, trade_history, risk_profiles, automation_policies, automation_jobs, automation_events, provider_health, notifications, audit_logs, system_metrics, backtest_runs.
+Live positions are `positions.venue = 'mainnet'` and are rewritten from `GET /v2/positions` for the watch address. Authorized capital lives in `automation_policies.payload.maxTradingCapitalUsd`.
 
-Also: `candles`, `paper_accounts`, `equity_points`, `engine_lock`.
+`trade_history` counts toward realized P&L only when `close_reason` starts with `reconciled:`. Older paper closes stay in the table and are ignored by the desk.
 
-`users` is empty. This build is one desk (`id = 'desk'`), not multi-tenant auth.
+`orders.status` is the execution chain: `BLOCKED`, `REJECTED`, `AWAITING_SIGNATURE`, `SUBMITTED`, `CONFIRMED_UNRECONCILED`, `EXECUTED`, `FAILED`. A row is not a position.
 
-`signer_authorizations.status` is seeded `BLOCKED`.
-
-Paper cash and open positions are the financial source of truth. The browser is not.
+Provider secrets are not stored. Gemini has no credential column.

@@ -37,6 +37,8 @@ const policyPatch = z.object({
       BTC: z.boolean().optional(),
     })
     .optional(),
+  maxTradingCapitalUsd: z.number().optional(),
+  maxCollateralPerPositionUsd: z.number().optional(),
   collateralLimitUsd: z.number().optional(),
   leverageLimit: z.number().optional(),
   advancedLeverageAuthorized: z.boolean().optional(),
@@ -50,6 +52,10 @@ const policyPatch = z.object({
   maxSlippageBps: z.number().optional(),
   minLiquidityUsd: z.number().optional(),
   maxDailyTrades: z.number().optional(),
+  minLiquidationDistancePct: z.number().optional(),
+  minConfidence: z.number().optional(),
+  cooldownAfterCloseMinutes: z.number().optional(),
+  cooldownAfterLossMinutes: z.number().optional(),
   reopen: z.enum(["off", "conditional"]).optional(),
 });
 
@@ -93,10 +99,32 @@ export const liftEmergency = createServerFn({ method: "POST" }).handler(async ()
   return clearEmergency();
 });
 
-export const flattenBook = createServerFn({ method: "POST" }).handler(async () => {
-  const { flattenPaper } = await import("./desk.server");
-  return flattenPaper();
+export const closeAll = createServerFn({ method: "POST" }).handler(async () => {
+  const { closeAllLive } = await import("./desk.server");
+  return closeAllLive();
 });
+
+export const closeOne = createServerFn({ method: "POST" })
+  .validator((input: unknown) => z.object({ positionPubkey: z.string().min(32).max(64) }).parse(input))
+  .handler(async ({ data }) => {
+    const { closeLivePosition } = await import("./desk.server");
+    return closeLivePosition(data.positionPubkey);
+  });
+
+export const protectPosition = createServerFn({ method: "POST" })
+  .validator((input: unknown) =>
+    z
+      .object({
+        positionPubkey: z.string().min(32).max(64),
+        triggerPriceUsd: z.number().positive(),
+        requestType: z.enum(["tp", "sl"]),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data }) => {
+    const { requestProtect } = await import("./desk.server");
+    return requestProtect(data);
+  });
 
 export const saveWallet = createServerFn({ method: "POST" })
   .validator((input: unknown) => z.object({ address: z.string().max(120).nullable() }).parse(input))
@@ -112,11 +140,22 @@ export const requestProposal = createServerFn({ method: "POST" })
     return proposeTrade(data);
   });
 
-export const fillPaper = createServerFn({ method: "POST" })
-  .validator((input: unknown) => trade.parse(input))
+export const submitSignature = createServerFn({ method: "POST" })
+  .validator((input: unknown) =>
+    z.object({ orderId: z.string().min(4).max(80), signature: z.string().min(32).max(120) }).parse(input),
+  )
   .handler(async ({ data }) => {
-    const { paperFill } = await import("./desk.server");
-    return paperFill(data);
+    const { submitSignature: confirm } = await import("./desk.server");
+    return confirm(data);
+  });
+
+export const relaySigned = createServerFn({ method: "POST" })
+  .validator((input: unknown) =>
+    z.object({ orderId: z.string().min(4).max(80), signedTxBase64: z.string().min(32).max(20_000) }).parse(input),
+  )
+  .handler(async ({ data }) => {
+    const { relaySigned: relay } = await import("./desk.server");
+    return relay(data);
   });
 
 export const runBacktest = createServerFn({ method: "POST" })
@@ -124,4 +163,49 @@ export const runBacktest = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { runStoredBacktest } = await import("./desk.server");
     return runStoredBacktest(data.asset, data.strategy);
+  });
+
+export const setProvider = createServerFn({ method: "POST" })
+  .validator((input: unknown) => z.object({ id: z.string().max(40), enabled: z.boolean() }).parse(input))
+  .handler(async ({ data }) => {
+    const { setProviderEnabled } = await import("./desk.server");
+    return setProviderEnabled(data);
+  });
+
+export const testProvider = createServerFn({ method: "POST" })
+  .validator((input: unknown) => z.object({ id: z.string().max(40) }).parse(input))
+  .handler(async ({ data }) => {
+    const { testProvider: test } = await import("./desk.server");
+    return test(data.id);
+  });
+
+export const saveFees = createServerFn({ method: "POST" })
+  .validator((input: unknown) =>
+    z
+      .object({
+        planName: z.string().max(40).optional(),
+        monthlyUsd: z.number().optional(),
+        tradingFeeBps: z.number().optional(),
+        automationFeeUsd: z.number().optional(),
+        treasury: z.string().max(64).nullable().optional(),
+      })
+      .parse(input),
+  )
+  .handler(async ({ data }) => {
+    const { saveFees: save } = await import("./desk.server");
+    return save(data);
+  });
+
+export const quoteFee = createServerFn({ method: "POST" }).handler(async () => {
+  const { createFeeQuote } = await import("./desk.server");
+  return createFeeQuote();
+});
+
+export const verifyFee = createServerFn({ method: "POST" })
+  .validator((input: unknown) =>
+    z.object({ reference: z.string().min(4).max(80), signature: z.string().min(32).max(120) }).parse(input),
+  )
+  .handler(async ({ data }) => {
+    const { verifyFeePayment } = await import("./desk.server");
+    return verifyFeePayment(data);
   });

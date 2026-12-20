@@ -3,75 +3,66 @@ import {
   Activity,
   ArrowLeftRight,
   House,
-  Radio,
   Settings,
-  SlidersHorizontal,
+  Shield,
   Wallet,
 } from "lucide-react";
+import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
-  Area,
-  AreaChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import {
-  fillPaper,
-  flattenBook,
+  closeAll,
+  closeOne,
   getDesk,
   liftEmergency,
+  protectPosition,
+  quoteFee,
   requestProposal,
   runBacktest,
+  saveFees,
   saveWallet,
+  setProvider,
   startAutopilot,
   stopAutopilot,
+  submitSignature,
+  testProvider,
   tripEmergency,
   updatePolicy,
+  verifyFee,
 } from "@/lib/gods/api";
 import { STRATEGY_CATALOG } from "@/lib/gods/strategies";
-import { HIGH_RISK_PHRASE, type Asset, type DeskView, type Policy, type Side, type StrategyId } from "@/lib/gods/types";
+import {
+  HIGH_RISK_PHRASE,
+  type Asset,
+  type DeskView,
+  type Policy,
+  type Side,
+  type StrategyId,
+} from "@/lib/gods/types";
 
-type Tab = "home" | "trade" | "auto" | "signals" | "stats" | "wallet" | "setup";
+type Tab = "home" | "trade" | "auto" | "capital" | "system";
 
 const TABS: { id: Tab; label: string; icon: typeof House }[] = [
-  { id: "home", label: "Home", icon: House },
+  { id: "home", label: "Desk", icon: House },
   { id: "trade", label: "Trade", icon: ArrowLeftRight },
   { id: "auto", label: "Auto", icon: Activity },
-  { id: "signals", label: "Signal", icon: Radio },
-  { id: "stats", label: "Stats", icon: SlidersHorizontal },
-  { id: "wallet", label: "Wallet", icon: Wallet },
-  { id: "setup", label: "Setup", icon: Settings },
+  { id: "capital", label: "Capital", icon: Shield },
+  { id: "system", label: "System", icon: Settings },
 ];
 
 function money(n: number | null | undefined): string {
   if (n == null || !Number.isFinite(n)) return "—";
   const sign = n < 0 ? "-" : "";
-  return `${sign}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `${sign}$${Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 }
 
 function price(n: number | null | undefined): string {
   if (n == null || !Number.isFinite(n)) return "—";
   const digits = n >= 1000 ? 1 : n >= 1 ? 2 : 4;
-  return n.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
-}
-
-function signed(n: number | null | undefined, digits = 2): string {
-  if (n == null || !Number.isFinite(n)) return "—";
-  const sign = n > 0 ? "+" : "";
-  return `${sign}${n.toFixed(digits)}%`;
+  return n.toLocaleString("en-US", { maximumFractionDigits: digits });
 }
 
 function tone(n: number | null | undefined): string {
   if (n == null || !Number.isFinite(n) || n === 0) return "text-fg";
   return n > 0 ? "text-up" : "text-down";
-}
-
-function clock(iso: string | null): string {
-  if (!iso) return "—";
-  const t = Date.parse(iso);
-  if (!Number.isFinite(t)) return "—";
-  return new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
 const primaryBtn =
@@ -90,6 +81,28 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+function Field({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <label className="block text-sm">
+      <span className="text-muted">{label}</span>
+      <input
+        className="mt-1 h-11 w-full rounded-md border border-line bg-bg px-3 font-mono text-fg"
+        inputMode="decimal"
+        value={Number.isFinite(value) ? value : 0}
+        onChange={(event) => onChange(Number(event.target.value))}
+      />
+    </label>
+  );
+}
+
 export function DeskApp() {
   const [tab, setTab] = useState<Tab>("home");
   const [desk, setDesk] = useState<DeskView | null>(null);
@@ -101,27 +114,11 @@ export function DeskApp() {
   const [leverage, setLeverage] = useState(2);
   const [phrase, setPhrase] = useState("");
   const [walletInput, setWalletInput] = useState("");
+  const [signature, setSignature] = useState("");
+  const [orderId, setOrderId] = useState("");
+  const [feeSig, setFeeSig] = useState("");
+  const [feeRef, setFeeRef] = useState("");
   const [draft, setDraft] = useState<Policy | null>(null);
-
-  async function refresh() {
-    const next = await getDesk();
-    setDesk(next);
-    setError(null);
-    setDraft((prev) =>
-      prev
-        ? {
-            ...prev,
-            engine: next.policy.engine,
-            emergency: next.policy.emergency,
-            haltReason: next.policy.haltReason,
-            authorizationExpiresAt: next.policy.authorizationExpiresAt,
-            authorizationStartedAt: next.policy.authorizationStartedAt,
-            highRiskConfirmedAt: next.policy.highRiskConfirmedAt,
-          }
-        : next.policy,
-    );
-    return next;
-  }
 
   useEffect(() => {
     let stop = false;
@@ -131,18 +128,8 @@ export function DeskApp() {
           if (stop) return;
           setDesk(next);
           setError(null);
-          setDraft((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  engine: next.policy.engine,
-                  emergency: next.policy.emergency,
-                  haltReason: next.policy.haltReason,
-                  authorizationExpiresAt: next.policy.authorizationExpiresAt,
-                  highRiskConfirmedAt: next.policy.highRiskConfirmedAt,
-                }
-              : next.policy,
-          );
+          setDraft((prev) => prev ?? next.policy);
+          if (!orderId && next.executions[0]) setOrderId(next.executions[0].id);
         })
         .catch((err: unknown) => {
           if (!stop) setError(err instanceof Error ? err.message : "Desk unavailable");
@@ -154,7 +141,7 @@ export function DeskApp() {
       stop = true;
       clearInterval(timer);
     };
-  }, []);
+  }, [orderId]);
 
   async function run(fn: () => Promise<DeskView>) {
     setPending(true);
@@ -170,120 +157,129 @@ export function DeskApp() {
     }
   }
 
-  const market = desk?.markets.find((row) => row.asset === asset) ?? desk?.markets[0];
-  const title =
-    tab === "home"
-      ? "Desk"
-      : tab === "trade"
-        ? "Trade ticket"
-        : tab === "auto"
-          ? "Autopilot"
-          : tab === "signals"
-            ? "Signals"
-            : tab === "stats"
-              ? "Analytics"
-              : tab === "wallet"
-                ? "Wallet"
-                : "Limits";
+  const market = desk?.markets.find((row) => row.asset === asset);
+  const policy = draft ?? desk?.policy ?? null;
 
   return (
     <div className="min-h-dvh bg-bg text-fg">
       <header className="sticky top-0 z-20 border-b border-line bg-bg/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3">
           <div>
-            <p className="text-xs text-subtle">JLP perpetuals · paper book</p>
+            <p className="font-mono text-xs text-subtle">Solana mainnet · JLP</p>
             <h1 className="text-lg font-semibold tracking-tight">Jupiter Gods</h1>
           </div>
           <div className="flex gap-2">
-            <span className="rounded-full bg-surface-2 px-3 py-1 text-xs text-warn">Paper</span>
-            <span className="rounded-full bg-surface-2 px-3 py-1 text-xs text-down">Live blocked</span>
+            <span className="rounded-full bg-surface-2 px-3 py-1 text-xs text-accent">Mainnet</span>
+            <span className="rounded-full bg-surface-2 px-3 py-1 text-xs text-warn">Live blocked</span>
           </div>
-        </div>
-        <div className="mx-auto flex max-w-3xl gap-2 overflow-x-auto px-4 pb-3">
-          {(desk?.markets ?? []).map((row) => (
-            <button
-              key={row.asset}
-              type="button"
-              onClick={() => {
-                setAsset(row.asset);
-                setTab("trade");
-              }}
-              className="min-w-28 rounded-lg border border-line bg-surface px-3 py-2 text-left"
-            >
-              <span className="block text-xs text-subtle">{row.asset}</span>
-              <span className="block font-mono text-sm tabular-nums">{price(row.price)}</span>
-              <span className={`block font-mono text-xs tabular-nums ${tone(row.change24h)}`}>
-                {signed(row.change24h)}
-              </span>
-            </button>
-          ))}
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-4 pt-4 pb-28">
-        <div className="flex items-end justify-between gap-3">
-          <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
-          <button type="button" className={quietBtn} disabled={pending} onClick={() => void refresh().catch((err: unknown) => setError(err instanceof Error ? err.message : "Refresh failed"))}>
-            Refresh
-          </button>
-        </div>
+      <main className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-4 pb-28">
         {error ? (
-          <p className="rounded-lg border border-line bg-surface px-3 py-3 text-sm text-down">{error}</p>
+          <p className="rounded-xl border border-down/40 bg-surface px-4 py-3 text-sm text-down">{error}</p>
         ) : null}
         {!desk ? (
-          <Panel title="Connecting">
-            <p className="text-sm text-muted">Reading Jupiter marks and the paper book.</p>
-          </Panel>
-        ) : tab === "home" ? (
-          <Home desk={desk} />
-        ) : tab === "trade" ? (
-          <Trade
-            desk={desk}
-            asset={asset}
-            side={side}
-            collateral={collateral}
-            leverage={leverage}
-            phrase={phrase}
-            pending={pending}
-            onAsset={setAsset}
-            onSide={setSide}
-            onCollateral={setCollateral}
-            onLeverage={setLeverage}
-            onPhrase={setPhrase}
-            onProposal={() =>
-              void run(() => requestProposal({ data: { asset, side, collateralUsd: collateral, leverage, highRiskPhrase: phrase } }))
-            }
-            onPaper={() =>
-              void run(() => fillPaper({ data: { asset, side, collateralUsd: collateral, leverage, highRiskPhrase: phrase } }))
-            }
-          />
-        ) : tab === "auto" ? (
-          <Auto desk={desk} draft={draft} setDraft={setDraft} pending={pending} run={run} />
-        ) : tab === "signals" ? (
-          <Signals desk={desk} />
-        ) : tab === "stats" ? (
-          <Stats desk={desk} asset={asset} pending={pending} onRun={(strategy) => void run(() => runBacktest({ data: { asset, strategy } }))} />
-        ) : tab === "wallet" ? (
-          <WalletView
-            desk={desk}
-            value={walletInput || desk.wallet.address || ""}
-            pending={pending}
-            onChange={setWalletInput}
-            onSave={(address) => void run(() => saveWallet({ data: { address } }))}
-          />
+          <p className="text-sm text-muted">Reading Jupiter mainnet. No simulated book.</p>
         ) : (
-          <Setup desk={desk} draft={draft} setDraft={setDraft} pending={pending} run={run} />
+          <>
+            <p className="rounded-xl border border-warn/40 bg-surface px-4 py-3 text-sm text-warn">
+              {desk.blockReason}
+            </p>
+            {tab === "home" ? <Home desk={desk} /> : null}
+            {tab === "trade" && policy ? (
+              <Trade
+                desk={desk}
+                asset={asset}
+                side={side}
+                collateral={collateral}
+                leverage={leverage}
+                phrase={phrase}
+                market={market}
+                pending={pending}
+                setAsset={setAsset}
+                setSide={setSide}
+                setCollateral={setCollateral}
+                setLeverage={setLeverage}
+                setPhrase={setPhrase}
+                onQuote={() =>
+                  void run(() =>
+                    requestProposal({
+                      data: { asset, side, collateralUsd: collateral, leverage, highRiskPhrase: phrase },
+                    }),
+                  )
+                }
+                onClose={() => void run(() => closeAll())}
+              />
+            ) : null}
+            {tab === "auto" && policy ? (
+              <Auto
+                desk={desk}
+                policy={policy}
+                pending={pending}
+                onStart={() => void run(() => startAutopilot())}
+                onStop={() => void run(() => stopAutopilot())}
+                onEmergency={() => void run(() => tripEmergency())}
+                onClear={() => void run(() => liftEmergency())}
+                onToggle={(id) =>
+                  setDraft({ ...policy, strategies: { ...policy.strategies, [id]: !policy.strategies[id] } })
+                }
+                onSave={() => void run(() => updatePolicy({ data: { strategies: policy.strategies, reopen: policy.reopen } }))}
+                onReopen={(reopen) => setDraft({ ...policy, reopen })}
+              />
+            ) : null}
+            {tab === "capital" && policy ? (
+              <Capital
+                desk={desk}
+                policy={policy}
+                pending={pending}
+                setPolicy={setDraft}
+                onSave={() => void run(() => updatePolicy({ data: policy }))}
+                onClose={(id) => void run(() => closeOne({ data: { positionPubkey: id } }))}
+                onProtect={(id, requestType) =>
+                  void run(() =>
+                    protectPosition({
+                      data: {
+                        positionPubkey: id,
+                        requestType,
+                        triggerPriceUsd: market?.price ? market.price * (requestType === "tp" ? 1.03 : 0.97) : 1,
+                      },
+                    }),
+                  )
+                }
+              />
+            ) : null}
+            {tab === "system" ? (
+              <System
+                desk={desk}
+                pending={pending}
+                walletInput={walletInput}
+                setWalletInput={setWalletInput}
+                signature={signature}
+                setSignature={setSignature}
+                orderId={orderId}
+                setOrderId={setOrderId}
+                feeRef={feeRef}
+                setFeeRef={setFeeRef}
+                feeSig={feeSig}
+                setFeeSig={setFeeSig}
+                onWallet={() => void run(() => saveWallet({ data: { address: walletInput || null } }))}
+                onClearWallet={() => void run(() => saveWallet({ data: { address: null } }))}
+                onConfirm={() => void run(() => submitSignature({ data: { orderId, signature } }))}
+                onProvider={(id, enabled) => void run(() => setProvider({ data: { id, enabled } }))}
+                onTest={(id) => void run(() => testProvider({ data: { id } }))}
+                onFees={(patch) => void run(() => saveFees({ data: patch }))}
+                onQuote={() => void run(() => quoteFee())}
+                onVerify={() => void run(() => verifyFee({ data: { reference: feeRef, signature: feeSig } }))}
+                onStudy={() => void run(() => runBacktest({ data: { asset, strategy: "trend" } }))}
+              />
+            ) : null}
+          </>
         )}
-        {market ? (
-          <p className="text-xs text-subtle">
-            {market.asset} mark {market.observedAt ? clock(market.observedAt) : "unavailable"} · {market.agreement} ·{" "}
-            {market.referenceSource ?? "no reference"} · max {market.maxLeverage}x
-          </p>
-        ) : null}
       </main>
 
-      <nav className="nav-safe fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface" aria-label="Sections">
-        <div className="mx-auto flex max-w-3xl">
+      <nav className="nav-safe fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg/95 backdrop-blur-md">
+        <div className="mx-auto grid max-w-3xl grid-cols-5">
           {TABS.map((item) => {
             const Icon = item.icon;
             const on = tab === item.id;
@@ -291,11 +287,10 @@ export function DeskApp() {
               <button
                 key={item.id}
                 type="button"
-                aria-current={on ? "page" : undefined}
+                className={`flex h-14 flex-col items-center justify-center gap-1 text-xs ${on ? "text-accent" : "text-muted"}`}
                 onClick={() => setTab(item.id)}
-                className={`flex h-16 flex-1 flex-col items-center justify-center gap-1 text-xs ${on ? "text-accent" : "text-subtle"}`}
               >
-                <Icon className="size-5" aria-hidden="true" />
+                <Icon size={18} />
                 {item.label}
               </button>
             );
@@ -307,80 +302,83 @@ export function DeskApp() {
 }
 
 function Home({ desk }: { desk: DeskView }) {
-  const a = desk.account;
+  const sol = desk.markets.find((row) => row.asset === "SOL");
+  const chart = (desk.series.SOL ?? []).map((point) => ({ t: point.t, c: point.c }));
   return (
     <>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Metric label="Equity" value={money(a.equityUsd)} />
-        <Metric label="Free cash" value={money(a.cashUsd)} />
-        <Metric label="Unrealized" value={money(a.unrealizedUsd)} className={tone(a.unrealizedUsd)} />
-        <Metric label="Realized" value={money(a.realizedUsd)} className={tone(a.realizedUsd)} />
-        <Metric label="Locked" value={money(a.lockedUsd)} />
-        <Metric label="Drawdown" value={signed(-Math.abs(a.drawdownPct))} className={a.drawdownPct > 0 ? "text-down" : "text-fg"} />
-        <Metric label="Collateral left" value={money(a.availableUsd)} />
-        <Metric label="Engine" value={desk.policy.emergency ? "Emergency" : desk.policy.engine === "running" ? "Running" : "Stopped"} />
+      <div className="grid grid-cols-2 gap-3">
+        <Panel title="Authorized capital">
+          <p className="font-mono text-2xl">{money(desk.capital.authorizedUsd)}</p>
+          <p className="mt-1 text-xs text-subtle">Hard limit. Not a wallet balance.</p>
+        </Panel>
+        <Panel title="Available">
+          <p className="font-mono text-2xl">{money(desk.capital.availableUsd)}</p>
+          <p className="mt-1 text-xs text-subtle">Allocated {money(desk.capital.allocatedUsd)}</p>
+        </Panel>
+        <Panel title="Unrealized">
+          <p className={`font-mono text-2xl ${tone(desk.capital.unrealizedUsd)}`}>{money(desk.capital.unrealizedUsd)}</p>
+          <p className="mt-1 text-xs text-subtle">From Jupiter only</p>
+        </Panel>
+        <Panel title="Realized">
+          <p className={`font-mono text-2xl ${tone(desk.capital.realizedUsd)}`}>{money(desk.capital.realizedUsd)}</p>
+          <p className="mt-1 text-xs text-subtle">Reconciled closes only</p>
+        </Panel>
       </div>
-      <Panel title="Authorization">
-        <p className="text-sm">{desk.authorization}</p>
-        <p className="mt-2 text-sm text-muted">{desk.blockReason}</p>
+      <Panel title="SOL reference">
+        <div className="mb-3 flex items-end justify-between">
+          <p className="font-mono text-3xl">{price(sol?.price)}</p>
+          <p className={tone(sol?.change24h)}>{sol?.change24h == null ? "—" : `${sol.change24h.toFixed(2)}%`}</p>
+        </div>
+        <div className="h-36">
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart data={chart}>
+              <XAxis dataKey="t" hide />
+              <YAxis hide domain={["auto", "auto"]} />
+              <Tooltip
+                contentStyle={{
+                  background: "var(--color-surface)",
+                  border: "1px solid var(--color-line)",
+                  borderRadius: 12,
+                  color: "var(--color-fg)",
+                }}
+                labelFormatter={() => "15m"}
+              />
+              <Area dataKey="c" stroke="var(--color-accent)" fill="var(--color-accent)" fillOpacity={0.16} strokeWidth={2} />
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+        <p className="mt-2 text-xs text-subtle">
+          {sol?.agreement === "agree" ? "Mark agrees with the reference close." : "Waiting for two agreeing sources."}{" "}
+          Pool long {money(sol?.longLiquidityUsd)} · short {money(sol?.shortLiquidityUsd)}
+        </p>
       </Panel>
-      <Panel title="Open paper positions">
-        {desk.positions.length === 0 ? (
-          <p className="text-sm text-muted">None. The engine does not invent fills.</p>
-        ) : (
-          <div className="flex flex-col gap-3">
-            {desk.positions.map((position) => (
-              <article key={position.id} className="rounded-lg border border-line bg-bg p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="font-medium">
-                    {position.asset} {position.side} · {position.leverage}x
-                  </p>
-                  <p className={`font-mono text-sm tabular-nums ${tone(position.unrealizedUsd)}`}>
-                    {money(position.unrealizedUsd)}
-                  </p>
-                </div>
-                <p className="mt-1 font-mono text-xs text-muted tabular-nums">
-                  Entry {price(position.entryPrice)} · Mark {price(position.markPrice)} · Liq {price(position.liquidationPrice)} ·{" "}
-                  {position.distancePct == null ? "—" : `${position.distancePct.toFixed(2)}% away`}
-                </p>
-                <p className="mt-1 text-xs text-subtle">{position.strategy} · stop {price(position.stopPrice)} · target {price(position.targetPrice)}</p>
-              </article>
-            ))}
+      <Panel title="Markets">
+        <div className="flex flex-col gap-3">
+          {desk.markets.map((row) => (
+            <div key={row.asset} className="flex items-center justify-between gap-3">
+              <div>
+                <p className="font-medium">{row.asset}</p>
+                <p className="text-xs text-subtle">{row.tradeable ? "Tradeable on quote" : "Not tradeable right now"}</p>
+              </div>
+              <div className="text-right">
+                <p className="font-mono">{price(row.price)}</p>
+                <p className="text-xs text-subtle">{row.agreement}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </Panel>
+      <Panel title="Latest execution">
+        {desk.executions[0] ? (
+          <div>
+            <p className="font-medium">{desk.executions[0].status}</p>
+            <p className="mt-1 text-sm text-muted">{desk.executions[0].detail}</p>
           </div>
+        ) : (
+          <p className="text-sm text-muted">No execution record yet.</p>
         )}
       </Panel>
-      <Panel title="Worker">
-        <p className="text-sm">
-          {desk.worker.running ? "In-process worker is armed." : "Worker starts with the first read."} Last tick{" "}
-          {clock(desk.worker.lastTickAt)} · {desk.worker.tickCount} ticks.
-        </p>
-        <p className="mt-2 text-sm text-muted">{desk.worker.lastNote ?? "No note yet."}</p>
-        <p className="mt-2 text-xs text-subtle">
-          Jupiter {desk.provider.jupiter} · Candles {desk.provider.candles}. {desk.provider.detail}
-        </p>
-      </Panel>
-      {desk.notifications.length > 0 ? (
-        <Panel title="Notices">
-          <ul className="flex flex-col gap-2">
-            {desk.notifications.map((note) => (
-              <li key={note.id} className="text-sm">
-                <span className={note.level === "danger" ? "text-down" : "text-fg"}>{note.title}</span>
-                <span className="text-muted"> — {note.body}</span>
-              </li>
-            ))}
-          </ul>
-        </Panel>
-      ) : null}
     </>
-  );
-}
-
-function Metric({ label, value, className }: { label: string; value: string; className?: string }) {
-  return (
-    <div className="rounded-xl border border-line bg-surface p-3">
-      <p className="text-xs text-subtle">{label}</p>
-      <p className={`mt-1 font-mono text-lg tabular-nums ${className ?? "text-fg"}`}>{value}</p>
-    </div>
   );
 }
 
@@ -391,471 +389,424 @@ function Trade(props: {
   collateral: number;
   leverage: number;
   phrase: string;
+  market: DeskView["markets"][number] | undefined;
   pending: boolean;
-  onAsset: (asset: Asset) => void;
-  onSide: (side: Side) => void;
-  onCollateral: (n: number) => void;
-  onLeverage: (n: number) => void;
-  onPhrase: (value: string) => void;
-  onProposal: () => void;
-  onPaper: () => void;
+  setAsset: (asset: Asset) => void;
+  setSide: (side: Side) => void;
+  setCollateral: (value: number) => void;
+  setLeverage: (value: number) => void;
+  setPhrase: (value: string) => void;
+  onQuote: () => void;
+  onClose: () => void;
 }) {
-  const size = props.collateral * props.leverage;
   return (
     <>
-      <Panel title="Market and side">
-        <div className="grid grid-cols-3 gap-2">
-          {props.desk.markets.map((row) => (
-            <button
-              key={row.asset}
-              type="button"
-              onClick={() => props.onAsset(row.asset)}
-              className={`h-11 rounded-md border text-sm ${props.asset === row.asset ? "border-accent text-accent" : "border-line text-fg"}`}
-            >
-              {row.asset}
-            </button>
-          ))}
-        </div>
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          {(["long", "short"] as const).map((item) => (
-            <button
-              key={item}
-              type="button"
-              onClick={() => props.onSide(item)}
-              className={`h-11 rounded-md border text-sm ${props.side === item ? "border-accent text-accent" : "border-line"}`}
-            >
-              {item === "long" ? "Long" : "Short"}
-            </button>
-          ))}
-        </div>
-      </Panel>
-      <Panel title="Size">
-        <label className="block text-xs text-subtle" htmlFor="collateral">
-          Collateral, USD
-        </label>
-        <input
-          id="collateral"
-          inputMode="decimal"
-          className="mt-1 h-11 w-full rounded-md border border-line bg-bg px-3 font-mono"
-          value={props.collateral}
-          onChange={(event) => props.onCollateral(Number(event.target.value))}
-        />
-        <label className="mt-3 block text-xs text-subtle" htmlFor="leverage">
-          Leverage {props.leverage.toFixed(1)}x · notional {money(size)}
-        </label>
-        <input
-          id="leverage"
-          type="range"
-          min={1.1}
-          max={250}
-          step={0.1}
-          value={props.leverage}
-          onChange={(event) => props.onLeverage(Number(event.target.value))}
-          className="mt-2 w-full"
-        />
-        <p className="mt-2 text-xs text-muted">
-          JLP docs list 1.1x–250x on SOL, ETH, and wBTC. Autopilot will not use this slider. Above 5x needs the phrase in Setup.
+      <Panel title="Trade ticket">
+        <p className="mb-3 text-sm text-muted">
+          Builds an unsigned Jupiter transaction after the risk engine passes. It does not fill, broadcast, or invent a position.
         </p>
-        {props.leverage > 5 ? (
-          <input
-            className="mt-3 h-11 w-full rounded-md border border-line bg-bg px-3 text-sm"
-            placeholder={HIGH_RISK_PHRASE}
-            value={props.phrase}
-            onChange={(event) => props.onPhrase(event.target.value)}
-            autoComplete="off"
-          />
-        ) : null}
+        <div className="mb-3 grid grid-cols-3 gap-2">
+          {(["SOL", "ETH", "BTC"] as const).map((id) => (
+            <button
+              key={id}
+              type="button"
+              className={props.asset === id ? primaryBtn : quietBtn}
+              onClick={() => props.setAsset(id)}
+            >
+              {id}
+            </button>
+          ))}
+        </div>
+        <div className="mb-3 grid grid-cols-2 gap-2">
+          <button type="button" className={props.side === "long" ? primaryBtn : quietBtn} onClick={() => props.setSide("long")}>
+            Long
+          </button>
+          <button type="button" className={props.side === "short" ? dangerBtn : quietBtn} onClick={() => props.setSide("short")}>
+            Short
+          </button>
+        </div>
+        <div className="grid gap-3">
+          <Field label="Collateral USD" value={props.collateral} onChange={props.setCollateral} />
+          <Field label="Leverage" value={props.leverage} onChange={props.setLeverage} />
+          <label className="block text-sm">
+            <span className="text-muted">Phrase for leverage above 5x</span>
+            <input
+              className="mt-1 h-11 w-full rounded-md border border-line bg-bg px-3 text-fg"
+              value={props.phrase}
+              placeholder={HIGH_RISK_PHRASE}
+              onChange={(event) => props.setPhrase(event.target.value)}
+            />
+          </label>
+        </div>
+        <p className="my-3 text-xs text-subtle">
+          Mark {price(props.market?.price)} · open fee {props.market?.openFeePercent ?? "—"}% · max impact shown by the pool, not estimated here as a fill.
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" className={primaryBtn} disabled={props.pending} onClick={props.onQuote}>
+            Build unsigned tx
+          </button>
+          <button type="button" className={quietBtn} disabled={props.pending} onClick={props.onClose}>
+            Build close-all
+          </button>
+        </div>
       </Panel>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <button type="button" className={quietBtn} disabled={props.pending} onClick={props.onProposal}>
-          Request unsigned quote
-        </button>
-        <button type="button" className={primaryBtn} disabled={props.pending} onClick={props.onPaper}>
-          Paper fill at mark
-        </button>
-      </div>
-      <Panel title="Latest Jupiter proposal">
-        {props.desk.proposals.length === 0 ? (
-          <p className="text-sm text-muted">None yet. A proposal is not a fill and is never broadcast from this desk.</p>
-        ) : (
-          props.desk.proposals.map((proposal) => (
-            <article key={proposal.id} className="mb-3 last:mb-0">
-              <p className="text-sm">{proposal.status}</p>
-              <p className="mt-1 text-sm text-muted">{proposal.detail}</p>
-              {proposal.txPreview ? (
-                <p className="mt-1 break-all font-mono text-xs text-subtle">{proposal.txPreview}</p>
-              ) : null}
-            </article>
-          ))
-        )}
+      <Panel title="Execution chain">
+        <ol className="flex flex-col gap-2 text-sm text-muted">
+          {props.desk.executions.map((row) => (
+            <li key={row.id} className="rounded-lg border border-line bg-bg px-3 py-2">
+              <p className="font-medium text-fg">{row.status}</p>
+              <p>{row.detail}</p>
+              {row.txPreview ? <p className="mt-1 font-mono text-xs text-subtle">{row.txPreview}</p> : null}
+              {row.signature ? <p className="mt-1 font-mono text-xs">sig {row.signature.slice(0, 12)}…</p> : null}
+            </li>
+          ))}
+          {props.desk.executions.length === 0 ? <li>Nothing has been built.</li> : null}
+        </ol>
       </Panel>
     </>
   );
 }
 
-function Auto({
-  desk,
-  draft,
-  setDraft,
-  pending,
-  run,
-}: {
+function Auto(props: {
   desk: DeskView;
-  draft: Policy | null;
-  setDraft: (policy: Policy) => void;
+  policy: Policy;
   pending: boolean;
-  run: (fn: () => Promise<DeskView>) => void;
+  onStart: () => void;
+  onStop: () => void;
+  onEmergency: () => void;
+  onClear: () => void;
+  onToggle: (id: StrategyId) => void;
+  onSave: () => void;
+  onReopen: (value: "off" | "conditional") => void;
 }) {
-  const policy = draft ?? desk.policy;
   return (
     <>
-      <Panel title="Engine">
-        <p className="text-sm">{desk.authorization}</p>
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <button type="button" className={primaryBtn} disabled={pending || policy.emergency} onClick={() => run(() => startAutopilot())}>
-            Start paper
+      <Panel title="Autopilot">
+        <p className="mb-3 text-sm text-muted">{props.desk.authorization}</p>
+        <p className="mb-3 text-sm text-muted">
+          The worker keeps running after this tab closes. It can approve a risk intent and ask Jupiter for an unsigned transaction. It cannot sign.
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" className={primaryBtn} disabled={props.pending} onClick={props.onStart}>
+            Arm signals
           </button>
-          <button type="button" className={quietBtn} disabled={pending} onClick={() => run(() => stopAutopilot())}>
+          <button type="button" className={quietBtn} disabled={props.pending} onClick={props.onStop}>
             Stop entries
           </button>
-          <button type="button" className={dangerBtn} disabled={pending} onClick={() => run(() => tripEmergency())}>
+          <button type="button" className={dangerBtn} disabled={props.pending} onClick={props.onEmergency}>
             Emergency
           </button>
-          <button type="button" className={quietBtn} disabled={pending || !policy.emergency} onClick={() => run(() => liftEmergency())}>
+          <button type="button" className={quietBtn} disabled={props.pending} onClick={props.onClear}>
             Clear emergency
           </button>
         </div>
-        <button type="button" className={`${quietBtn} mt-2 w-full`} disabled={pending || desk.positions.length === 0} onClick={() => run(() => flattenBook())}>
-          Flatten paper book
-        </button>
-        <p className="mt-3 text-xs text-muted">
-          Stops and liquidation exits still run while entries are stopped. Emergency blocks new risk and refuses automatic reopening. Nothing here signs a Solana transaction.
-        </p>
       </Panel>
       <Panel title="Strategies">
         <div className="flex flex-col gap-2">
-          {STRATEGY_CATALOG.map((strategy) => (
+          {STRATEGY_CATALOG.map((row) => (
             <button
-              key={strategy.id}
+              key={row.id}
               type="button"
-              aria-pressed={policy.strategies[strategy.id]}
-              onClick={() => setDraft({ ...policy, strategies: { ...policy.strategies, [strategy.id]: !policy.strategies[strategy.id] } })}
-              className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-line bg-bg px-3 py-2 text-left"
+              className="flex items-center justify-between rounded-lg border border-line bg-bg px-3 py-3 text-left"
+              onClick={() => props.onToggle(row.id)}
             >
               <span>
-                <span className="block text-sm">{strategy.name}</span>
-                <span className="block text-xs text-subtle">{strategy.summary}</span>
+                <span className="block text-sm font-medium">{row.name}</span>
+                <span className="block text-xs text-subtle">{row.summary}</span>
               </span>
-              <span className={policy.strategies[strategy.id] ? "text-accent" : "text-subtle"}>
-                {policy.strategies[strategy.id] ? "On" : "Off"}
+              <span className={props.policy.strategies[row.id] ? "text-accent" : "text-subtle"}>
+                {props.policy.strategies[row.id] ? "On" : "Off"}
               </span>
             </button>
           ))}
         </div>
-      </Panel>
-      <Panel title="Authorized markets">
-        <div className="grid grid-cols-3 gap-2">
-          {(["SOL", "ETH", "BTC"] as const).map((item) => (
-            <button
-              key={item}
-              type="button"
-              aria-pressed={policy.markets[item]}
-              onClick={() => setDraft({ ...policy, markets: { ...policy.markets, [item]: !policy.markets[item] } })}
-              className={`h-11 rounded-md border text-sm ${policy.markets[item] ? "border-accent text-accent" : "border-line text-subtle"}`}
-            >
-              {item}
-            </button>
-          ))}
-        </div>
-      </Panel>
-      <Panel title="Reopen">
-        <div className="grid grid-cols-2 gap-2">
-          {(["off", "conditional"] as const).map((item) => (
-            <button
-              key={item}
-              type="button"
-              onClick={() => setDraft({ ...policy, reopen: item })}
-              className={`h-11 rounded-md border text-sm ${policy.reopen === item ? "border-accent text-accent" : "border-line"}`}
-            >
-              {item === "off" ? "Do not reopen" : "After targets"}
-            </button>
-          ))}
-        </div>
-        <p className="mt-2 text-xs text-muted">A stop, liquidation, or emergency never reopens inside the same authorization.</p>
-      </Panel>
-      <button
-        type="button"
-        className={primaryBtn}
-        disabled={pending}
-        onClick={() => run(() => updatePolicy({ data: { strategies: policy.strategies, markets: policy.markets, reopen: policy.reopen } }))}
-      >
-        Save autopilot
-      </button>
-    </>
-  );
-}
-
-function Signals({ desk }: { desk: DeskView }) {
-  const rows = desk.signals.filter((row) => row.asset === "SOL" || desk.policy.markets[row.asset] || row.actionable);
-  const shown = rows.length ? rows : desk.signals;
-  return (
-    <Panel title="Deterministic reads">
-      <p className="mb-3 text-xs text-muted">
-        The ensemble is code, not a chat command. External text cannot open a position. Version 1.0.0.
-      </p>
-      <div className="flex flex-col gap-2">
-        {shown.map((row) => (
-          <article key={`${row.asset}-${row.strategy}`} className="rounded-lg border border-line bg-bg p-3">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-sm">
-                {row.asset} · {row.name}
-              </p>
-              <p className={row.strategy === "ai" ? "text-xs text-ai" : "text-xs text-subtle"}>
-                {row.side} · {(row.confidence * 100).toFixed(0)}%
-              </p>
-            </div>
-            <p className="mt-1 text-sm text-muted">{row.reason}</p>
-            <p className="mt-1 text-xs text-subtle">{row.decision}</p>
-          </article>
-        ))}
-      </div>
-    </Panel>
-  );
-}
-
-function Stats({
-  desk,
-  asset,
-  pending,
-  onRun,
-}: {
-  desk: DeskView;
-  asset: Asset;
-  pending: boolean;
-  onRun: (strategy: StrategyId) => void;
-}) {
-  const series = desk.series[asset] ?? [];
-  return (
-    <>
-      <Panel title={`${asset} reference close`}>
-        {series.length < 2 ? (
-          <p className="text-sm text-muted">Waiting for 15m candles.</p>
-        ) : (
-          <div className="h-44">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={series}>
-                <XAxis dataKey="t" hide />
-                <YAxis hide domain={["auto", "auto"]} />
-                <Tooltip
-                  formatter={(value) => price(Number(value))}
-                  labelFormatter={() => asset}
-                  contentStyle={{ background: "var(--color-surface)", border: "1px solid var(--color-line)", borderRadius: 12 }}
-                />
-                <Area dataKey="c" stroke="var(--color-accent)" fill="var(--color-accent)" fillOpacity={0.15} strokeWidth={2} />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        )}
-      </Panel>
-      <Panel title="Paper equity">
-        {desk.equity.length < 2 ? (
-          <p className="text-sm text-muted">Equity prints after the first ticks.</p>
-        ) : (
-          <div className="h-36">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={desk.equity}>
-                <XAxis dataKey="t" hide />
-                <YAxis hide domain={["auto", "auto"]} />
-                <Tooltip formatter={(value) => money(Number(value))} contentStyle={{ background: "var(--color-surface)", border: "1px solid var(--color-line)", borderRadius: 12 }} />
-                <Area dataKey="e" stroke="var(--color-up)" fill="var(--color-up)" fillOpacity={0.12} strokeWidth={2} />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        )}
-      </Panel>
-      <Panel title="Closed paper trades">
-        {desk.performance.length === 0 ? (
-          <p className="text-sm text-muted">No closed paper trades yet.</p>
-        ) : (
-          desk.performance.map((row) => (
-            <p key={row.strategy} className="flex justify-between gap-3 text-sm">
-              <span>{row.strategy}</span>
-              <span className={`font-mono tabular-nums ${tone(row.pnl)}`}>
-                {row.wins}/{row.trades} · {money(row.pnl)}
-              </span>
-            </p>
-          ))
-        )}
-      </Panel>
-      <Panel title="Historical drill">
-        <p className="mb-3 text-sm text-muted">Walks stored 15m candles. This is not a promise about the next session.</p>
-        <button type="button" className={quietBtn} disabled={pending} onClick={() => onRun("trend")}>
-          Backtest trend on {asset}
-        </button>
-        {desk.backtest ? (
-          <p className="mt-3 text-sm">
-            {desk.backtest.strategy} {desk.backtest.asset}: {desk.backtest.wins}/{desk.backtest.trades} wins,{" "}
-            {money(desk.backtest.pnl)}, max drawdown {desk.backtest.maxDrawdownPct.toFixed(1)}%. Source {desk.backtest.source}.
-          </p>
-        ) : null}
-      </Panel>
-    </>
-  );
-}
-
-function WalletView({
-  desk,
-  value,
-  pending,
-  onChange,
-  onSave,
-}: {
-  desk: DeskView;
-  value: string;
-  pending: boolean;
-  onChange: (value: string) => void;
-  onSave: (address: string | null) => void;
-}) {
-  return (
-    <>
-      <Panel title="Watch address">
-        <p className="mb-3 text-sm text-muted">
-          Public address only. This desk reads Jupiter positions for it. It cannot sign, and it will reject anything that looks like a seed phrase.
-        </p>
-        <input
-          className="h-11 w-full rounded-md border border-line bg-bg px-3 font-mono text-sm"
-          value={value}
-          autoComplete="off"
-          spellCheck={false}
-          onChange={(event) => onChange(event.target.value)}
-          placeholder="Solana public address"
-        />
         <div className="mt-3 grid grid-cols-2 gap-2">
-          <button type="button" className={primaryBtn} disabled={pending} onClick={() => onSave(value.trim() || null)}>
+          <button type="button" className={props.policy.reopen === "off" ? primaryBtn : quietBtn} onClick={() => props.onReopen("off")}>
+            Reopen off
+          </button>
+          <button
+            type="button"
+            className={props.policy.reopen === "conditional" ? primaryBtn : quietBtn}
+            onClick={() => props.onReopen("conditional")}
+          >
+            Conditional
+          </button>
+        </div>
+        <button type="button" className={`${primaryBtn} mt-3 w-full`} disabled={props.pending} onClick={props.onSave}>
+          Save autopilot
+        </button>
+      </Panel>
+      <Panel title="Signals">
+        <div className="flex flex-col gap-3">
+          {props.desk.signals.filter((row) => row.actionable || row.side !== "flat").slice(0, 8).map((row) => (
+            <div key={`${row.asset}-${row.strategy}`}>
+              <p className="text-sm font-medium">
+                {row.asset} · {row.name} · {row.side}
+              </p>
+              <p className="text-xs text-subtle">{row.decision}</p>
+            </div>
+          ))}
+          {props.desk.signals.length === 0 ? <p className="text-sm text-muted">Waiting for the first tick.</p> : null}
+        </div>
+      </Panel>
+    </>
+  );
+}
+
+function Capital(props: {
+  desk: DeskView;
+  policy: Policy;
+  pending: boolean;
+  setPolicy: (policy: Policy) => void;
+  onSave: () => void;
+  onClose: (id: string) => void;
+  onProtect: (id: string, kind: "tp" | "sl") => void;
+}) {
+  const set = (patch: Partial<Policy>) => props.setPolicy({ ...props.policy, ...patch });
+  return (
+    <>
+      <Panel title="Your hard limits">
+        <p className="mb-3 text-sm text-muted">
+          The model cannot raise these. Account balance is not treated as authorized capital. Admin fee changes do not touch this number.
+        </p>
+        <div className="grid gap-3">
+          <Field label="Maximum trading capital" value={props.policy.maxTradingCapitalUsd} onChange={(value) => set({ maxTradingCapitalUsd: value })} />
+          <Field label="Max collateral per position" value={props.policy.maxCollateralPerPositionUsd} onChange={(value) => set({ maxCollateralPerPositionUsd: value })} />
+          <Field label="Max total collateral" value={props.policy.collateralLimitUsd} onChange={(value) => set({ collateralLimitUsd: value })} />
+          <Field label="Autopilot leverage cap (max 10)" value={props.policy.leverageLimit} onChange={(value) => set({ leverageLimit: value })} />
+          <Field label="Daily loss" value={props.policy.dailyLossLimitUsd} onChange={(value) => set({ dailyLossLimitUsd: value })} />
+          <Field label="Weekly loss" value={props.policy.weeklyLossLimitUsd} onChange={(value) => set({ weeklyLossLimitUsd: value })} />
+          <Field label="Max drawdown %" value={props.policy.maxDrawdownPct} onChange={(value) => set({ maxDrawdownPct: value })} />
+          <Field label="Min liquidation distance %" value={props.policy.minLiquidationDistancePct} onChange={(value) => set({ minLiquidationDistancePct: value })} />
+          <Field label="Max slippage bps" value={props.policy.maxSlippageBps} onChange={(value) => set({ maxSlippageBps: value })} />
+          <Field label="Cooldown after close, minutes" value={props.policy.cooldownAfterCloseMinutes} onChange={(value) => set({ cooldownAfterCloseMinutes: value })} />
+          <Field label="Cooldown after loss, minutes" value={props.policy.cooldownAfterLossMinutes} onChange={(value) => set({ cooldownAfterLossMinutes: value })} />
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {(["SOL", "ETH", "BTC"] as const).map((id) => (
+            <button
+              key={id}
+              type="button"
+              className={props.policy.markets[id] ? primaryBtn : quietBtn}
+              onClick={() => set({ markets: { ...props.policy.markets, [id]: !props.policy.markets[id] } })}
+            >
+              {id} {props.policy.markets[id] ? "approved" : "off"}
+            </button>
+          ))}
+        </div>
+        <button type="button" className={`${primaryBtn} mt-3 w-full`} disabled={props.pending} onClick={props.onSave}>
+          Save capital limits
+        </button>
+      </Panel>
+      <Panel title="Live Jupiter positions">
+        <p className="mb-3 text-xs text-subtle">{props.desk.capital.source}</p>
+        {props.desk.positions.length === 0 ? (
+          <p className="text-sm text-muted">No open Jupiter position for the watch address.</p>
+        ) : (
+          <div className="flex flex-col gap-3">
+            {props.desk.positions.map((row) => (
+              <div key={row.id} className="rounded-lg border border-line bg-bg p-3">
+                <p className="font-medium">
+                  {row.side} {row.asset} · {row.leverage}x
+                </p>
+                <p className="text-sm text-muted">
+                  Size {money(row.sizeUsd)} · collateral {money(row.collateralUsd)} · uPnL {money(row.unrealizedUsd)}
+                </p>
+                <p className="text-xs text-subtle">
+                  Liq {price(row.liquidationPrice)} · distance {row.distancePct == null ? "—" : `${row.distancePct.toFixed(2)}%`} · {row.tpsl}
+                </p>
+                <div className="mt-2 grid grid-cols-3 gap-2">
+                  <button type="button" className={quietBtn} onClick={() => props.onProtect(row.id, "sl")}>
+                    Stop tx
+                  </button>
+                  <button type="button" className={quietBtn} onClick={() => props.onProtect(row.id, "tp")}>
+                    Target tx
+                  </button>
+                  <button type="button" className={dangerBtn} onClick={() => props.onClose(row.id)}>
+                    Close tx
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Panel>
+    </>
+  );
+}
+
+function System(props: {
+  desk: DeskView;
+  pending: boolean;
+  walletInput: string;
+  setWalletInput: (value: string) => void;
+  signature: string;
+  setSignature: (value: string) => void;
+  orderId: string;
+  setOrderId: (value: string) => void;
+  feeRef: string;
+  setFeeRef: (value: string) => void;
+  feeSig: string;
+  setFeeSig: (value: string) => void;
+  onWallet: () => void;
+  onClearWallet: () => void;
+  onConfirm: () => void;
+  onProvider: (id: string, enabled: boolean) => void;
+  onTest: (id: string) => void;
+  onFees: (patch: { planName?: string; monthlyUsd?: number; tradingFeeBps?: number; treasury?: string | null }) => void;
+  onQuote: () => void;
+  onVerify: () => void;
+  onStudy: () => void;
+}) {
+  const [plan, setPlan] = useState(props.desk.billing.planName);
+  const [monthly, setMonthly] = useState(props.desk.billing.monthlyUsd);
+  const [bps, setBps] = useState(props.desk.billing.tradingFeeBps);
+  const [treasury, setTreasury] = useState(props.desk.billing.treasury ?? "");
+  return (
+    <>
+      <Panel title="Wallet">
+        <div className="mb-2 flex items-center gap-2 text-sm">
+          <Wallet size={16} />
+          <span>{props.desk.custody.model}</span>
+        </div>
+        <p className="mb-3 text-sm text-muted">{props.desk.custody.disclosure}</p>
+        <p className="mb-2 font-mono text-xs text-subtle">{props.desk.wallet.address ?? "No address saved"}</p>
+        <input
+          className="mb-3 h-11 w-full rounded-md border border-line bg-bg px-3 font-mono text-sm text-fg"
+          placeholder="Public address only"
+          value={props.walletInput}
+          onChange={(event) => props.setWalletInput(event.target.value)}
+        />
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" className={primaryBtn} disabled={props.pending} onClick={props.onWallet}>
             Save address
           </button>
-          <button type="button" className={quietBtn} disabled={pending} onClick={() => onSave(null)}>
+          <button type="button" className={quietBtn} disabled={props.pending} onClick={props.onClearWallet}>
             Clear
           </button>
         </div>
       </Panel>
-      <Panel title="Jupiter positions">
-        <p className="text-sm text-muted">{desk.jupiterPositions.detail}</p>
-        <div className="mt-3 flex flex-col gap-2">
-          {desk.jupiterPositions.rows.map((row, index) => (
-            <p key={`${row.asset}-${index}`} className="font-mono text-xs text-fg">
-              {row.asset} {row.side} · {row.leverage}x · size {row.sizeUsd} · pnl {row.pnl}
+      <Panel title="Confirm a signature">
+        <p className="mb-3 text-sm text-muted">
+          Paste the mainnet signature after you sign. EXECUTED is set only when the chain succeeds and Jupiter's position book matches.
+        </p>
+        <input
+          className="mb-2 h-11 w-full rounded-md border border-line bg-bg px-3 font-mono text-sm"
+          placeholder="Order id"
+          value={props.orderId}
+          onChange={(event) => props.setOrderId(event.target.value)}
+        />
+        <input
+          className="mb-3 h-11 w-full rounded-md border border-line bg-bg px-3 font-mono text-sm"
+          placeholder="Transaction signature"
+          value={props.signature}
+          onChange={(event) => props.setSignature(event.target.value)}
+        />
+        <button type="button" className={primaryBtn} disabled={props.pending} onClick={props.onConfirm}>
+          Verify on mainnet
+        </button>
+      </Panel>
+      <Panel title="Providers">
+        <div className="flex flex-col gap-3">
+          {props.desk.providers.map((row) => (
+            <div key={row.id} className="rounded-lg border border-line bg-bg p-3">
+              <p className="font-medium">{row.name}</p>
+              <p className="text-xs text-subtle">{row.description}</p>
+              <p className="mt-1 text-xs">
+                {row.status} · {row.detail}
+              </p>
+              <p className="mt-1 text-xs text-accent">
+                <a href={row.docsUrl}>{row.docsUrl.replace("https://", "")}</a>
+              </p>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <button type="button" className={quietBtn} onClick={() => props.onProvider(row.id, !row.enabled)}>
+                  {row.enabled ? "Disable" : "Enable"}
+                </button>
+                <button type="button" className={quietBtn} onClick={() => props.onTest(row.id)}>
+                  Test
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </Panel>
+      <Panel title="SOL platform billing">
+        <p className="mb-3 text-sm text-muted">{props.desk.billing.note}</p>
+        {props.desk.billing.blocker ? <p className="mb-3 text-sm text-warn">{props.desk.billing.blocker}</p> : null}
+        <div className="grid gap-3">
+          <label className="text-sm text-muted">
+            Plan
+            <input className="mt-1 h-11 w-full rounded-md border border-line bg-bg px-3 text-fg" value={plan} onChange={(event) => setPlan(event.target.value)} />
+          </label>
+          <Field label="Monthly platform fee USD" value={monthly} onChange={setMonthly} />
+          <Field label="Platform trading fee bps" value={bps} onChange={setBps} />
+          <label className="text-sm text-muted">
+            Treasury public address
+            <input className="mt-1 h-11 w-full rounded-md border border-line bg-bg px-3 font-mono text-fg" value={treasury} onChange={(event) => setTreasury(event.target.value)} />
+          </label>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            className={quietBtn}
+            disabled={props.pending}
+            onClick={() => props.onFees({ planName: plan, monthlyUsd: monthly, tradingFeeBps: bps, treasury: treasury || null })}
+          >
+            Save fees
+          </button>
+          <button type="button" className={primaryBtn} disabled={props.pending} onClick={props.onQuote}>
+            Quote SOL
+          </button>
+        </div>
+        <input
+          className="mt-3 h-11 w-full rounded-md border border-line bg-bg px-3 font-mono text-sm"
+          placeholder="Payment reference"
+          value={props.feeRef}
+          onChange={(event) => props.setFeeRef(event.target.value)}
+        />
+        <input
+          className="mt-2 h-11 w-full rounded-md border border-line bg-bg px-3 font-mono text-sm"
+          placeholder="Payment signature"
+          value={props.feeSig}
+          onChange={(event) => props.setFeeSig(event.target.value)}
+        />
+        <button type="button" className={`${quietBtn} mt-2 w-full`} disabled={props.pending} onClick={props.onVerify}>
+          Verify payment
+        </button>
+        <div className="mt-3 flex flex-col gap-2 text-xs text-subtle">
+          {props.desk.billing.rows.map((row) => (
+            <p key={row.id}>
+              {row.status} · {row.detail}
             </p>
           ))}
         </div>
       </Panel>
-      <Panel title="Automation signer">
-        <p className="text-sm text-down">Blocked</p>
-        <p className="mt-2 text-sm text-muted">{desk.blockReason}</p>
-      </Panel>
-    </>
-  );
-}
-
-function Setup({
-  desk,
-  draft,
-  setDraft,
-  pending,
-  run,
-}: {
-  desk: DeskView;
-  draft: Policy | null;
-  setDraft: (policy: Policy) => void;
-  pending: boolean;
-  run: (fn: () => Promise<DeskView>) => void;
-}) {
-  const policy = draft ?? desk.policy;
-  const [phrase, setPhrase] = useState("");
-  function setNumber<K extends keyof Policy>(key: K, value: number) {
-    setDraft({ ...policy, [key]: value });
-  }
-  return (
-    <>
-      <Panel title="Risk limits">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <NumberField label="Autopilot leverage cap" value={policy.leverageLimit} onChange={(n) => setNumber("leverageLimit", n)} />
-          <NumberField label="Collateral limit" value={policy.collateralLimitUsd} onChange={(n) => setNumber("collateralLimitUsd", n)} />
-          <NumberField label="Daily loss limit" value={policy.dailyLossLimitUsd} onChange={(n) => setNumber("dailyLossLimitUsd", n)} />
-          <NumberField label="Weekly loss limit" value={policy.weeklyLossLimitUsd} onChange={(n) => setNumber("weeklyLossLimitUsd", n)} />
-          <NumberField label="Max open positions" value={policy.maxOpenPositions} onChange={(n) => setNumber("maxOpenPositions", n)} />
-          <NumberField label="Max market exposure" value={policy.maxMarketExposureUsd} onChange={(n) => setNumber("maxMarketExposureUsd", n)} />
-          <NumberField label="Max drawdown %" value={policy.maxDrawdownPct} onChange={(n) => setNumber("maxDrawdownPct", n)} />
-          <NumberField label="Max consecutive losses" value={policy.maxConsecutiveLosses} onChange={(n) => setNumber("maxConsecutiveLosses", n)} />
-          <NumberField label="Max slippage bps" value={policy.maxSlippageBps} onChange={(n) => setNumber("maxSlippageBps", n)} />
-          <NumberField label="Min 24h volume" value={policy.minLiquidityUsd} onChange={(n) => setNumber("minLiquidityUsd", n)} />
-          <NumberField label="Max trades per day" value={policy.maxDailyTrades} onChange={(n) => setNumber("maxDailyTrades", n)} />
-        </div>
-        <p className="mt-3 text-xs text-muted">
-          Autopilot leverage saves between 1.1x and 10x. 250x stays on the manual ticket and still needs the phrase. Default book is {money(policy.paperEquitySeed)} of paper cash.
-        </p>
-        <label className="mt-3 block text-xs text-subtle" htmlFor="phrase">
-          High-risk phrase
-        </label>
-        <input
-          id="phrase"
-          className="mt-1 h-11 w-full rounded-md border border-line bg-bg px-3 text-sm"
-          value={phrase}
-          placeholder={HIGH_RISK_PHRASE}
-          onChange={(event) => setPhrase(event.target.value)}
-          autoComplete="off"
-        />
-        <p className="mt-2 text-xs text-subtle">
-          {policy.highRiskConfirmedAt ? `Confirmed ${clock(policy.highRiskConfirmedAt)}.` : "Not confirmed."}
-        </p>
-      </Panel>
-      <button
-        type="button"
-        className={primaryBtn}
-        disabled={pending}
-        onClick={() =>
-          run(() =>
-            updatePolicy({
-              data: {
-                leverageLimit: policy.leverageLimit,
-                collateralLimitUsd: policy.collateralLimitUsd,
-                dailyLossLimitUsd: policy.dailyLossLimitUsd,
-                weeklyLossLimitUsd: policy.weeklyLossLimitUsd,
-                maxOpenPositions: policy.maxOpenPositions,
-                maxMarketExposureUsd: policy.maxMarketExposureUsd,
-                maxDrawdownPct: policy.maxDrawdownPct,
-                maxConsecutiveLosses: policy.maxConsecutiveLosses,
-                maxSlippageBps: policy.maxSlippageBps,
-                minLiquidityUsd: policy.minLiquidityUsd,
-                maxDailyTrades: policy.maxDailyTrades,
-                advancedLeverageAuthorized: policy.leverageLimit > 3,
-                highRiskPhrase: phrase || undefined,
-              },
-            }),
-          )
-        }
-      >
-        Save limits
-      </button>
-      <Panel title="What this build will not do">
+      <Panel title="Admin boundary">
         <p className="text-sm text-muted">
-          It will not ask for a seed phrase, store a private key, broadcast a transaction, or describe paper results as live profit. Funding, custody, and Cloud Run hosting are outside this deployment.
+          Fee edits apply to the next quote only. They cannot withdraw trading capital or grant signing authority. Emergency stop is the system halt. Worker {props.desk.worker.running ? "is alive" : "is down"} · last note {props.desk.worker.lastNote ?? "—"}.
         </p>
+        <p className="mt-2 text-xs text-subtle">Jupiter {props.desk.provider.jupiter} · candles {props.desk.provider.candles} · {props.desk.provider.detail}</p>
+      </Panel>
+      <Panel title="Historical study">
+        <p className="mb-3 text-sm text-muted">
+          Walks stored candles. This is not a fill, not account P&L, and not a forecast.
+        </p>
+        {props.desk.study ? (
+          <p className="mb-3 text-sm">
+            {props.desk.study.strategy} on {props.desk.study.asset}: {props.desk.study.trades} study trades, {money(props.desk.study.pnl)}. Source {props.desk.study.source}.
+          </p>
+        ) : null}
+        <button type="button" className={quietBtn} disabled={props.pending} onClick={props.onStudy}>
+          Run SOL trend study
+        </button>
+      </Panel>
+      <Panel title="Events">
+        {props.desk.events.slice(0, 6).map((row) => (
+          <p key={row.id} className="mb-2 text-sm text-muted">
+            {row.message}
+          </p>
+        ))}
       </Panel>
     </>
-  );
-}
-
-function NumberField({ label, value, onChange }: { label: string; value: number; onChange: (n: number) => void }) {
-  return (
-    <label className="block text-xs text-subtle">
-      {label}
-      <input
-        inputMode="decimal"
-        className="mt-1 h-11 w-full rounded-md border border-line bg-bg px-3 font-mono text-sm text-fg"
-        value={Number.isFinite(value) ? value : 0}
-        onChange={(event) => onChange(Number(event.target.value))}
-      />
-    </label>
   );
 }

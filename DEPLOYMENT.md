@@ -1,11 +1,14 @@
 # Deployment
 
-The app is a TanStack Start service. Preview and production share the same schema migration.
+The app is the TanStack Start project in this workspace. `npm run dev` serves the desk. `npm run build` is the production bundle.
 
-The trading tick runs inside the server process. On a serverless host the tick advances when the desk is open and while the instance stays warm. A always-on worker (Cloud Run or similar) is the production shape and is not provisioned in this build.
+Release stage: mainnet data and unsigned transaction builds. Live signing is blocked. Do not describe a green build, an unsigned transaction, or a historical study as a verified mainnet fill.
 
-Live signing stays blocked until an external KMS is attached and a user explicitly funds a separate automation wallet. Do not point this app at a hot wallet to "finish" that gap.
+Required before any real autonomous trading:
 
-Release stage: paper. Do not treat a paper fill or an unsigned proposal as mainnet verification.
+- A user-authorized signer that can sign without exposing a seed to this app.
+- A mainnet RPC you control, still checked against mainnet genesis.
+- A treasury address if platform fees are turned on.
+- An explicit small-size mainnet test, then reconciliation against `GET /positions`.
 
-GitHub Actions workflow: `.github/workflows/ci.yml` (typecheck, unit tests, build).
+Secrets do not belong in the repo. `DATABASE_URL` is injected by the host when present. No `.env` file is created here.

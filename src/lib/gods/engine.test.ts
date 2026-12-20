@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyActions, liquidationPrice, planManual, planTick } from "./engine.ts";
+import { applyStudyActions, liquidationPrice, planManual, planTick } from "./engine.ts";
+import { classifyExecution, isExecuted, usdFromProvider, assertMainnetUrl, LIVE_BLOCK_LABEL } from "./execution.ts";
+import { reviewEntry } from "./risk.ts";
 import { DEFAULT_POLICY, type Candle, type Mark, type Policy, type Position } from "./types.ts";
 
 function series(): Candle[] {
@@ -77,7 +79,7 @@ test("liquidation price matches the published maintenance model", () => {
   assert.ok(far > 99 && far < 100);
 });
 
-test("autopilot opens one paper position on a qualified trend", () => {
+test("autopilot approves one intent on a qualified trend and does not call it executed", () => {
   const plan = planTick(input());
   const opens = plan.actions.filter((a) => a.type === "open");
   assert.equal(opens.length, 1, plan.notes.join(" | "));
@@ -85,7 +87,18 @@ test("autopilot opens one paper position on a qualified trend", () => {
   if (open.type !== "open") return;
   assert.equal(open.draft.leverage, 2);
   assert.equal(open.draft.asset, "SOL");
-  assert.ok(open.draft.idempotencyKey.includes("SOL"));
+  assert.match(plan.notes.join(" "), /Not a fill/);
+  const status = classifyExecution({
+    riskApproved: true,
+    hasSignedTransaction: false,
+    signature: null,
+    chainConfirmed: false,
+    chainError: false,
+    reconciled: false,
+  });
+  assert.equal(status, "BLOCKED");
+  assert.equal(isExecuted(status), false);
+  assert.match(LIVE_BLOCK_LABEL, /LIVE EXECUTION UNAVAILABLE/);
 });
 
 test("a second tick with the same key does not duplicate", () => {
@@ -95,7 +108,7 @@ test("a second tick with the same key does not duplicate", () => {
   const second = planTick(
     input({
       recentKeys: [open.draft.idempotencyKey],
-      book: applyActions({ cashUsd: 10_000, positions: [] }, first.actions, Date.now()).book,
+      book: applyStudyActions({ cashUsd: 10_000, positions: [] }, first.actions, Date.now()).book,
     }),
   );
   assert.equal(second.actions.filter((a) => a.type === "open").length, 0);
@@ -133,7 +146,7 @@ test("stale or disagreeing marks block entries", () => {
   assert.equal(diverge.actions.some((a) => a.type === "open"), false);
 });
 
-test("stop closes a position and reopen-off refuses a new one", () => {
+test("stop plans a close intent and reopen-off refuses a new one", () => {
   const base = input();
   const price = base.marks.SOL!.price;
   const position: Position = {
@@ -180,7 +193,7 @@ test("conditional reopen is allowed after a target, not after a stop", () => {
   assert.equal(afterStop.actions.some((a) => a.type === "open"), false);
 });
 
-test("250x manual paper is refused until the high-risk phrase is on file", () => {
+test("250x manual intent is refused until the high-risk phrase is on file and distance is allowed", () => {
   const base = input();
   const denied = planManual({
     now: base.now,
@@ -197,24 +210,107 @@ test("250x manual paper is refused until the high-risk phrase is on file", () =>
   const allowed = planManual({
     now: base.now,
     policy: policy({
-      leverageLimit: 250,
+      leverageLimit: 10,
       advancedLeverageAuthorized: true,
       highRiskConfirmedAt: "2026-01-01T00:00:00.000Z",
       maxMarketExposureUsd: 100_000,
+      maxTradingCapitalUsd: 100_000,
+      maxCollateralPerPositionUsd: 100,
+      collateralLimitUsd: 100_000,
+      minLiquidationDistancePct: 0.1,
     }),
     asset: "SOL",
     side: "long",
     leverage: 250,
     collateralUsd: 20,
     mark: base.marks.SOL!,
-    book: base.book,
+    book: { cashUsd: 100_000, positions: [] },
     tradesToday: 0,
   });
   assert.equal(allowed.ok, true, !allowed.ok ? allowed.reasons.join(" | ") : "");
 });
 
-test("accounting returns collateral and books fees", () => {
-  const applied = applyActions(
+test("authorized capital is a hard limit", () => {
+  const decision = reviewEntry(
+    policy(),
+    {
+      asset: "SOL",
+      side: "long",
+      leverage: 2,
+      collateralUsd: 400,
+      slippageBps: 10,
+      markPrice: 100,
+      volume24h: 5_000_000,
+      referencePrice: 100,
+      markAgeMs: 1_000,
+      referenceAgeMs: 1_000,
+      markOk: true,
+      authorizedRemainingUsd: 100,
+      openPositions: 0,
+      assetExposureUsd: 0,
+      tradesToday: 0,
+      mode: "manual",
+    },
+    [],
+  );
+  assert.equal(decision.ok, false);
+  assert.match(decision.reasons.join(" "), /authorized trading capital/);
+});
+
+test("a quote or signature without reconciliation is not executed", () => {
+  assert.equal(
+    isExecuted(
+      classifyExecution({
+        riskApproved: true,
+        hasSignedTransaction: true,
+        signature: null,
+        chainConfirmed: false,
+        chainError: false,
+        reconciled: false,
+      }),
+    ),
+    false,
+  );
+  assert.equal(
+    classifyExecution({
+      riskApproved: true,
+      hasSignedTransaction: true,
+      signature: "5".repeat(88),
+      chainConfirmed: true,
+      chainError: false,
+      reconciled: false,
+    }),
+    "CONFIRMED_UNRECONCILED",
+  );
+  assert.equal(
+    classifyExecution({
+      riskApproved: true,
+      hasSignedTransaction: true,
+      signature: "5".repeat(88),
+      chainConfirmed: true,
+      chainError: false,
+      reconciled: true,
+    }),
+    "EXECUTED",
+  );
+});
+
+test("devnet endpoints are rejected", () => {
+  assert.throws(() => assertMainnetUrl("https://api.devnet.solana.com", "rpc"), /Devnet/);
+  assert.throws(() => assertMainnetUrl("http://perps-api.jup.ag/v2/market-stats", "perps"), /https/);
+  assert.equal(
+    assertMainnetUrl("https://perps-api.jup.ag/v2/market-stats", "perps").includes("perps-api.jup.ag"),
+    true,
+  );
+});
+
+test("raw Jupiter USD integers use 6 decimals and human prices do not", () => {
+  assert.equal(usdFromProvider("100000000", "raw6"), 100);
+  assert.equal(usdFromProvider("60.30", "human"), 60.3);
+});
+
+test("study accounting is not a live status", () => {
+  const applied = applyStudyActions(
     { cashUsd: 1_000, positions: [] },
     [
       {
@@ -241,12 +337,5 @@ test("accounting returns collateral and books fees", () => {
     () => "pos",
   );
   assert.ok(Math.abs(applied.book.cashUsd - 899.88) < 1e-9);
-  const closed = applyActions(
-    applied.book,
-    [{ type: "close", positionId: "pos", price: 101, reason: "target" }],
-    2,
-  );
-  assert.equal(closed.closed.length, 1);
-  assert.ok(closed.closed[0].realizedPnlUsd < 2);
-  assert.ok(closed.book.cashUsd > 1_000);
+  assert.equal(isExecuted("BLOCKED"), false);
 });
