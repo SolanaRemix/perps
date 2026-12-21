@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { authMiddleware } from "@/lib/auth/middleware";
 import type { DeskView } from "./types.ts";
 
 const asset = z.enum(["SOL", "ETH", "BTC"]);
@@ -67,48 +68,62 @@ const trade = z.object({
   highRiskPhrase: z.string().max(80).optional(),
 });
 
-export const getDesk = createServerFn({ method: "GET" }).handler(async (): Promise<DeskView> => {
-  const { loadDesk } = await import("./desk.server");
-  return loadDesk();
-});
+export const getDesk = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<DeskView> => {
+    const { loadDesk } = await import("./desk.server");
+    return loadDesk(context.userId);
+  });
 
 export const updatePolicy = createServerFn({ method: "POST" })
   .validator((input: unknown) => policyPatch.parse(input))
-  .handler(async ({ data }) => {
+  .middleware([authMiddleware])
+  .handler(async ({ data, context }) => {
     const { savePolicy } = await import("./desk.server");
-    return savePolicy(data);
+    return savePolicy(context.userId, data);
   });
 
-export const startAutopilot = createServerFn({ method: "POST" }).handler(async () => {
+export const startAutopilot = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
   const { startEngine } = await import("./desk.server");
-  return startEngine();
+  return startEngine(context.userId);
 });
 
-export const stopAutopilot = createServerFn({ method: "POST" }).handler(async () => {
+export const stopAutopilot = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
   const { stopEngine } = await import("./desk.server");
-  return stopEngine();
+  return stopEngine(context.userId);
 });
 
-export const tripEmergency = createServerFn({ method: "POST" }).handler(async () => {
+export const tripEmergency = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
   const { emergencyStop } = await import("./desk.server");
-  return emergencyStop();
+  return emergencyStop(context.userId);
 });
 
-export const liftEmergency = createServerFn({ method: "POST" }).handler(async () => {
+export const liftEmergency = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
   const { clearEmergency } = await import("./desk.server");
-  return clearEmergency();
+  return clearEmergency(context.userId);
 });
 
-export const closeAll = createServerFn({ method: "POST" }).handler(async () => {
+export const closeAll = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
   const { closeAllLive } = await import("./desk.server");
-  return closeAllLive();
+  return closeAllLive(context.userId);
 });
 
 export const closeOne = createServerFn({ method: "POST" })
   .validator((input: unknown) => z.object({ positionPubkey: z.string().min(32).max(64) }).parse(input))
-  .handler(async ({ data }) => {
+  .middleware([authMiddleware])
+  .handler(async ({ data, context }) => {
     const { closeLivePosition } = await import("./desk.server");
-    return closeLivePosition(data.positionPubkey);
+    return closeLivePosition(context.userId, data.positionPubkey);
   });
 
 export const protectPosition = createServerFn({ method: "POST" })
@@ -121,62 +136,70 @@ export const protectPosition = createServerFn({ method: "POST" })
       })
       .parse(input),
   )
-  .handler(async ({ data }) => {
+  .middleware([authMiddleware])
+  .handler(async ({ data, context }) => {
     const { requestProtect } = await import("./desk.server");
-    return requestProtect(data);
+    return requestProtect(context.userId, data);
   });
 
 export const saveWallet = createServerFn({ method: "POST" })
   .validator((input: unknown) => z.object({ address: z.string().max(120).nullable() }).parse(input))
-  .handler(async ({ data }) => {
+  .middleware([authMiddleware])
+  .handler(async ({ data, context }) => {
     const { setWatchWallet } = await import("./desk.server");
-    return setWatchWallet(data.address);
+    return setWatchWallet(context.userId, data.address);
   });
 
 export const requestProposal = createServerFn({ method: "POST" })
   .validator((input: unknown) => trade.parse(input))
-  .handler(async ({ data }) => {
+  .middleware([authMiddleware])
+  .handler(async ({ data, context }) => {
     const { proposeTrade } = await import("./desk.server");
-    return proposeTrade(data);
+    return proposeTrade(context.userId, data);
   });
 
 export const submitSignature = createServerFn({ method: "POST" })
   .validator((input: unknown) =>
     z.object({ orderId: z.string().min(4).max(80), signature: z.string().min(32).max(120) }).parse(input),
   )
-  .handler(async ({ data }) => {
+  .middleware([authMiddleware])
+  .handler(async ({ data, context }) => {
     const { submitSignature: confirm } = await import("./desk.server");
-    return confirm(data);
+    return confirm(context.userId, data);
   });
 
 export const relaySigned = createServerFn({ method: "POST" })
   .validator((input: unknown) =>
     z.object({ orderId: z.string().min(4).max(80), signedTxBase64: z.string().min(32).max(20_000) }).parse(input),
   )
-  .handler(async ({ data }) => {
+  .middleware([authMiddleware])
+  .handler(async ({ data, context }) => {
     const { relaySigned: relay } = await import("./desk.server");
-    return relay(data);
+    return relay(context.userId, data);
   });
 
 export const runBacktest = createServerFn({ method: "POST" })
   .validator((input: unknown) => z.object({ asset, strategy }).parse(input))
-  .handler(async ({ data }) => {
+  .middleware([authMiddleware])
+  .handler(async ({ data, context }) => {
     const { runStoredBacktest } = await import("./desk.server");
-    return runStoredBacktest(data.asset, data.strategy);
+    return runStoredBacktest(context.userId, data.asset, data.strategy);
   });
 
 export const setProvider = createServerFn({ method: "POST" })
   .validator((input: unknown) => z.object({ id: z.string().max(40), enabled: z.boolean() }).parse(input))
-  .handler(async ({ data }) => {
+  .middleware([authMiddleware])
+  .handler(async ({ data, context }) => {
     const { setProviderEnabled } = await import("./desk.server");
-    return setProviderEnabled(data);
+    return setProviderEnabled(context.userId, data);
   });
 
 export const testProvider = createServerFn({ method: "POST" })
   .validator((input: unknown) => z.object({ id: z.string().max(40) }).parse(input))
-  .handler(async ({ data }) => {
+  .middleware([authMiddleware])
+  .handler(async ({ data, context }) => {
     const { testProvider: test } = await import("./desk.server");
-    return test(data.id);
+    return test(context.userId, data.id);
   });
 
 export const saveFees = createServerFn({ method: "POST" })
@@ -191,21 +214,25 @@ export const saveFees = createServerFn({ method: "POST" })
       })
       .parse(input),
   )
-  .handler(async ({ data }) => {
+  .middleware([authMiddleware])
+  .handler(async ({ data, context }) => {
     const { saveFees: save } = await import("./desk.server");
-    return save(data);
+    return save(context.userId, data);
   });
 
-export const quoteFee = createServerFn({ method: "POST" }).handler(async () => {
+export const quoteFee = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
   const { createFeeQuote } = await import("./desk.server");
-  return createFeeQuote();
+  return createFeeQuote(context.userId);
 });
 
 export const verifyFee = createServerFn({ method: "POST" })
   .validator((input: unknown) =>
     z.object({ reference: z.string().min(4).max(80), signature: z.string().min(32).max(120) }).parse(input),
   )
-  .handler(async ({ data }) => {
+  .middleware([authMiddleware])
+  .handler(async ({ data, context }) => {
     const { verifyFeePayment } = await import("./desk.server");
-    return verifyFeePayment(data);
+    return verifyFeePayment(context.userId, data);
   });

@@ -17,6 +17,7 @@ If signing is unavailable the desk shows **BLOCKED — LIVE EXECUTION UNAVAILABL
 - User capital limits enforced before any build. Authorized capital is not the wallet balance.
 - Deterministic strategies plus a risk engine. An AI-style signal cannot bypass the risk engine.
 - Public watch address only. No seed phrase, no private key, no delegated signer.
+- Desk rows are scoped to one operator id. Sign-in stays off in this build, so that id is the local operator, not a verified multi-user login.
 
 ## What is blocked
 

@@ -25,6 +25,7 @@ import { ASSETS, LEVERAGE_SOURCE, STRATEGY_VERSION, type Asset, type StrategyId 
 import { liquidationDistance } from "./risk.ts";
 import { PROVIDER_CATALOG, providerSpec } from "./providers.ts";
 import { STRATEGY_CATALOG, strategyName } from "./strategies.ts";
+import { currentOperator, inOperator, LOCAL_OPERATOR, withOperator } from "./tenant.ts";
 import {
   DEFAULT_POLICY,
   HIGH_RISK_PHRASE,
@@ -47,7 +48,7 @@ const g = globalThis as typeof globalThis & {
   __jgLast?: string;
   __jgNote?: string;
   __jgRpc?: "up" | "down" | "unknown";
-  __jgBootReconcile?: boolean;
+  __jgBootOps?: Set<string>;
 };
 
 type FeeConfig = {
@@ -67,6 +68,21 @@ const DEFAULT_FEE: FeeConfig = {
   treasury: null,
   note: "Platform fees are separate from Jupiter, network, and provider fees. Collateral is never debited for platform fees.",
 };
+
+function scopedKey(key: string): string {
+  return `${currentOperator()}:${key}`;
+}
+
+async function expireUnsigned(sql: Sql): Promise<void> {
+  await sql`
+    update orders
+    set status = 'FAILED',
+        payload = jsonb_set(payload, '{detail}', '"Unsigned transaction expired after 30 minutes. It was not broadcast and it is not a fill."'::jsonb)
+    where operator_id = ${currentOperator()}
+      and status = 'AWAITING_SIGNATURE'
+      and created_at < now() - interval '30 minutes'
+  `;
+}
 
 function enqueue<T>(fn: () => Promise<T>): Promise<T> {
   const prev = g.__jgChain ?? Promise.resolve();
@@ -155,28 +171,39 @@ function coerceFee(value: unknown): FeeConfig {
 }
 
 async function audit(sql: Sql, action: string, detail: string): Promise<void> {
-  await sql`insert into audit_logs (id, action, detail) values (${nid("audit")}, ${action}, ${detail})`;
+  const op = currentOperator();
+  await sql`insert into audit_logs (id, action, detail, operator_id) values (${nid("audit")}, ${action}, ${detail}, ${op})`;
 }
 
 async function notify(sql: Sql, level: string, title: string, body: string): Promise<void> {
-  await sql`insert into notifications (id, level, title, body) values (${nid("note")}, ${level}, ${title}, ${body})`;
+  const op = currentOperator();
+  await sql`insert into notifications (id, level, title, body, operator_id) values (${nid("note")}, ${level}, ${title}, ${body}, ${op})`;
+}
+
+function alreadyReconciled(): boolean {
+  return g.__jgBootOps?.has(currentOperator()) ?? false;
+}
+
+function markReconciled(): void {
+  (g.__jgBootOps ??= new Set()).add(currentOperator());
 }
 
 async function ensureDefaults(sql: Sql): Promise<void> {
-  const existing = await sql<{ id: string }>`select id from automation_policies where id = 'desk'`;
+  const op = currentOperator();
+  const existing = await sql<{ id: string }>`select id from automation_policies where id = ${op}`;
   if (!existing.length) {
     const payload = JSON.stringify(DEFAULT_POLICY);
-    await sql`insert into automation_policies (id, payload) values ('desk', ${payload}::jsonb)`;
-    await sql`insert into risk_profiles (id, payload) values ('desk', ${payload}::jsonb)`;
+    await sql`insert into automation_policies (id, payload) values (${op}, ${payload}::jsonb)`;
+    await sql`insert into risk_profiles (id, payload) values (${op}, ${payload}::jsonb)`;
   }
   await sql`
     update positions
     set status = 'void_removed_paper', close_reason = 'paper_trading_removed', closed_at = coalesce(closed_at, now())
     where venue = 'paper' and status = 'open'
   `;
-  const fee = await sql`select id from fee_config where id = 'desk'`;
+  const fee = await sql`select id from fee_config where id = ${currentOperator()}`;
   if (!fee.length) {
-    await sql`insert into fee_config (id, payload) values ('desk', ${JSON.stringify(DEFAULT_FEE)}::jsonb)`;
+    await sql`insert into fee_config (id, payload) values (${currentOperator()}, ${JSON.stringify(DEFAULT_FEE)}::jsonb)`;
   }
   for (const provider of PROVIDER_CATALOG) {
     const enabled = provider.id === "jupiter" || provider.id === "solana-rpc";
@@ -202,7 +229,7 @@ async function ensureDefaults(sql: Sql): Promise<void> {
 }
 
 async function readPolicy(sql: Sql): Promise<Policy> {
-  const rows = await sql<{ payload: unknown }>`select payload from automation_policies where id = 'desk'`;
+  const rows = await sql<{ payload: unknown }>`select payload from automation_policies where id = ${currentOperator()}`;
   return coercePolicy(rows[0]?.payload ?? DEFAULT_POLICY);
 }
 
@@ -210,12 +237,12 @@ async function writePolicy(sql: Sql, policy: Policy): Promise<void> {
   const payload = JSON.stringify(policy);
   await sql`
     insert into automation_policies (id, payload, updated_at)
-    values ('desk', ${payload}::jsonb, now())
+    values (${currentOperator()}, ${payload}::jsonb, now())
     on conflict (id) do update set payload = excluded.payload, updated_at = now()
   `;
   await sql`
     insert into risk_profiles (id, payload, updated_at)
-    values ('desk', ${payload}::jsonb, now())
+    values (${currentOperator()}, ${payload}::jsonb, now())
     on conflict (id) do update set payload = excluded.payload, updated_at = now()
   `;
   for (const strategy of STRATEGY_CATALOG) {
@@ -224,7 +251,7 @@ async function writePolicy(sql: Sql, policy: Policy): Promise<void> {
 }
 
 async function readFee(sql: Sql): Promise<FeeConfig> {
-  const rows = await sql<{ payload: unknown }>`select payload from fee_config where id = 'desk'`;
+  const rows = await sql<{ payload: unknown }>`select payload from fee_config where id = ${currentOperator()}`;
   return coerceFee(rows[0]?.payload ?? DEFAULT_FEE);
 }
 
@@ -282,7 +309,7 @@ function toPosition(row: LivePosition): Position {
 }
 
 async function liveBook(sql: Sql, policy: Policy): Promise<{ book: BookState; source: string; live: LivePosition[]; verified: boolean }> {
-  const wallet = await sql<{ address: string }>`select address from wallets where id = 'watch'`;
+  const wallet = await sql<{ address: string }>`select address from wallets where id = 'watch' and operator_id = ${currentOperator()}`;
   const address = wallet[0]?.address ?? null;
   let live: LivePosition[] = [];
   let verified = false;
@@ -293,38 +320,38 @@ async function liveBook(sql: Sql, policy: Policy): Promise<{ book: BookState; so
       live = remote.rows;
       verified = true;
       source = remote.detail;
-      const before = await sql<{ id: string }>`select id from positions where venue = 'mainnet' and status = 'open'`;
+      const before = await sql<{ id: string }>`select id from positions where venue = 'mainnet' and status = 'open' and operator_id = ${currentOperator()}`;
       const plan = planReconciliation(
         before.map((row) => row.id),
         live.map((row) => row.id),
       );
       await syncPositions(sql, live);
-      if (plan.changed || !g.__jgBootReconcile) {
+      if (plan.changed || !alreadyReconciled()) {
         const detail = `Matched ${plan.matched.length}. Local rows absent on Jupiter ${plan.closedLocal.length}. Remote rows adopted ${plan.remoteOnly.length}. Absence is not booked as realized P&L.`;
         await sql`
-          insert into reconciliation_runs (id, matched, closed_local, remote_only, detail)
-          values (${nid("recon")}, ${plan.matched.length}, ${plan.closedLocal.length}, ${plan.remoteOnly.length}, ${detail})
+          insert into reconciliation_runs (id, matched, closed_local, remote_only, detail, operator_id)
+          values (${nid("recon")}, ${plan.matched.length}, ${plan.closedLocal.length}, ${plan.remoteOnly.length}, ${detail}, ${currentOperator()})
         `;
         await audit(sql, "reconcile", detail);
-        g.__jgBootReconcile = true;
+        markReconciled();
       }
     } else {
       source = `Jupiter positions unavailable: ${remote.detail}`;
-      if (!g.__jgBootReconcile) {
+      if (!alreadyReconciled()) {
         await sql`
-          insert into reconciliation_runs (id, matched, closed_local, remote_only, detail)
-          values (${nid("recon")}, 0, 0, 0, ${"Startup reconciliation blocked. Jupiter positions did not verify, so no local book was rewritten."})
+          insert into reconciliation_runs (id, matched, closed_local, remote_only, detail, operator_id)
+          values (${nid("recon")}, 0, 0, 0, ${"Startup reconciliation blocked. Jupiter positions did not verify, so no local book was rewritten."}, ${currentOperator()})
         `;
-        g.__jgBootReconcile = true;
+        markReconciled();
       }
     }
   }
-  if (!address && !g.__jgBootReconcile) {
+  if (!address && !alreadyReconciled()) {
     await sql`
-      insert into reconciliation_runs (id, matched, closed_local, remote_only, detail)
-      values (${nid("recon")}, 0, 0, 0, ${"Startup reconciliation has no watch address. No book was invented."})
+      insert into reconciliation_runs (id, matched, closed_local, remote_only, detail, operator_id)
+      values (${nid("recon")}, 0, 0, 0, ${"Startup reconciliation has no watch address. No book was invented."}, ${currentOperator()})
     `;
-    g.__jgBootReconcile = true;
+    markReconciled();
   }
   const locked = live.reduce((sum, row) => sum + row.collateralUsd, 0);
   return {
@@ -339,14 +366,15 @@ async function liveBook(sql: Sql, policy: Policy): Promise<{ book: BookState; so
 }
 
 async function syncPositions(sql: Sql, rows: LivePosition[]): Promise<void> {
-  const existing = await sql<{ id: string }>`select id from positions where venue = 'mainnet' and status = 'open'`;
+  const op = currentOperator();
+  const existing = await sql<{ id: string }>`select id from positions where venue = 'mainnet' and status = 'open' and operator_id = ${op}`;
   const ids = new Set(rows.map((row) => row.id));
   for (const row of existing) {
     if (ids.has(row.id)) continue;
     await sql`
       update positions
       set status = 'closed', close_reason = 'reconciled:absent', closed_at = now()
-      where id = ${row.id}
+      where id = ${row.id} and operator_id = ${op}
     `;
   }
   for (const row of rows) {
@@ -354,18 +382,19 @@ async function syncPositions(sql: Sql, rows: LivePosition[]): Promise<void> {
       insert into positions (
         id, venue, asset, side, status, leverage, collateral_usd, size_usd, entry_price,
         mark_price, liquidation_price, stop_price, target_price, strategy, opened_at, fees_usd,
-        deadline_ms, idempotency_key, payload
+        deadline_ms, idempotency_key, payload, operator_id
       ) values (
         ${row.id}, 'mainnet', ${row.asset}, ${row.side}, 'open', ${row.leverage},
         ${row.collateralUsd}, ${row.sizeUsd}, ${row.entryPrice}, ${row.markPrice},
         ${row.liquidationPrice}, ${row.stopPrice}, ${row.targetPrice}, ${row.strategy},
         to_timestamp(${row.openedAt / 1000}), ${row.openFeeUsd}, ${0}, ${row.id},
-        ${JSON.stringify({ source: "jupiter", tpsl: row.tpsl, pnl: row.pnlUsd })}::jsonb
+        ${JSON.stringify({ source: "jupiter", tpsl: row.tpsl, pnl: row.pnlUsd })}::jsonb, ${op}
       )
       on conflict (id) do update set
         status = 'open', leverage = excluded.leverage, collateral_usd = excluded.collateral_usd,
         size_usd = excluded.size_usd, mark_price = excluded.mark_price,
         liquidation_price = excluded.liquidation_price, payload = excluded.payload, closed_at = null
+      where positions.operator_id = excluded.operator_id
     `;
   }
 }
@@ -419,15 +448,16 @@ async function contextStats(sql: Sql, policy: Policy) {
     select coalesce(sum(realized_pnl), 0) as pnl, count(*) as n
     from trade_history
     where close_reason like 'reconciled:%'
+      and operator_id = ${currentOperator()}
       and closed_at >= date_trunc('day', now() at time zone 'utc')
   `;
   const week = await sql<{ pnl: unknown }>`
     select coalesce(sum(realized_pnl), 0) as pnl from trade_history
-    where close_reason like 'reconciled:%' and closed_at >= now() - interval '7 days'
+    where close_reason like 'reconciled:%' and operator_id = ${currentOperator()} and closed_at >= now() - interval '7 days'
   `;
   const recent = await sql<{ realized_pnl: unknown }>`
     select realized_pnl from trade_history
-    where close_reason like 'reconciled:%'
+    where close_reason like 'reconciled:%' and operator_id = ${currentOperator()}
     order by closed_at desc limit 20
   `;
   let streak = 0;
@@ -437,13 +467,13 @@ async function contextStats(sql: Sql, policy: Policy) {
   }
   const keys = await sql<{ idempotency_key: string }>`
     select idempotency_key from orders
-    where idempotency_key is not null and created_at > now() - interval '1 day'
+    where idempotency_key is not null and operator_id = ${currentOperator()} and created_at > now() - interval '1 day'
   `;
   let closes: PriorClose[] = [];
   if (policy.authorizationStartedAt) {
     const rows = await sql<{ asset: string; close_reason: string; closed_at: unknown }>`
       select asset, close_reason, closed_at from trade_history
-      where close_reason like 'reconciled:%' and closed_at >= ${policy.authorizationStartedAt}::timestamptz
+      where close_reason like 'reconciled:%' and operator_id = ${currentOperator()} and closed_at >= ${policy.authorizationStartedAt}::timestamptz
     `;
     closes = rows.map((row) => ({
       asset: row.asset as Asset,
@@ -472,10 +502,11 @@ async function recordIntent(
     signature?: string | null;
   },
 ): Promise<void> {
+  const op = currentOperator();
   const id = nid("order");
   await sql`
-    insert into orders (id, kind, status, idempotency_key, payload)
-    values (${id}, ${input.kind}, ${input.status}, ${input.key}, ${JSON.stringify({ ...input.payload, detail: input.detail })}::jsonb)
+    insert into orders (id, kind, status, idempotency_key, payload, operator_id)
+    values (${id}, ${input.kind}, ${input.status}, ${scopedKey(input.key)}, ${JSON.stringify({ ...input.payload, detail: input.detail })}::jsonb, ${op})
   `;
   await sql`
     insert into executions (id, order_id, venue, status, signature, payload)
@@ -525,7 +556,7 @@ async function runTick(sql: Sql, bundle: Bundle): Promise<string | null> {
     recentKeys: stats.recentKeys,
     closesThisAuthorization: stats.closes,
   });
-  const wallet = await sql<{ address: string }>`select address from wallets where id = 'watch'`;
+  const wallet = await sql<{ address: string }>`select address from wallets where id = 'watch' and operator_id = ${currentOperator()}`;
   const address = wallet[0]?.address ?? null;
   const jupiterOn = await pluginEnabled(sql, "jupiter");
   let headline = plan.notes[0] ?? (plan.haltReason ? plan.haltReason : "Tick complete. No order.");
@@ -533,7 +564,7 @@ async function runTick(sql: Sql, bundle: Bundle): Promise<string | null> {
   for (const action of plan.actions) {
     if (action.type === "close") {
       const key = `close:${action.positionId}:${action.reason}:${Math.floor(now / 900_000)}`;
-      const dup = await sql<{ id: string }>`select id from orders where idempotency_key = ${key}`;
+      const dup = await sql<{ id: string }>`select id from orders where idempotency_key = ${scopedKey(key)} and operator_id = ${currentOperator()}`;
       if (dup.length) continue;
       await recordIntent(sql, {
         kind: "live_close",
@@ -545,7 +576,7 @@ async function runTick(sql: Sql, bundle: Bundle): Promise<string | null> {
       await notify(sql, "warn", LIVE_BLOCK_LABEL, `Close intent ${action.reason} was not broadcast.`);
       continue;
     }
-    const dup = await sql<{ id: string }>`select id from orders where idempotency_key = ${action.draft.idempotencyKey}`;
+    const dup = await sql<{ id: string }>`select id from orders where idempotency_key = ${scopedKey(action.draft.idempotencyKey)} and operator_id = ${currentOperator()}`;
     if (dup.length) continue;
     let blocked = `${LIVE_BLOCK_LABEL}. Save a public watch address before a quote can be built.`;
     try {
@@ -668,10 +699,9 @@ async function runTick(sql: Sql, bundle: Bundle): Promise<string | null> {
   return headline;
 }
 
-export async function tick(origin: string): Promise<void> {
+export async function tick(origin: string, onlyOperator?: string): Promise<void> {
   await enqueue(async () => {
     const sql = await getSql();
-    await ensureDefaults(sql);
     await sql`
       update automation_jobs set status = 'dead', last_error = 'running job expired', updated_at = now()
       where status = 'running' and updated_at < now() - interval '2 minutes'
@@ -697,7 +727,17 @@ export async function tick(origin: string): Promise<void> {
         await persistCandles(sql, bundle);
         stamp.__jgBundleStamp = bundle.fetchedAt;
       }
-      await runTick(sql, bundle);
+      const listed = onlyOperator
+        ? [onlyOperator]
+        : (await sql<{ id: string }>`select id from automation_policies`).map((row) => row.id);
+      const ids = listed.length ? listed : [LOCAL_OPERATOR];
+      for (const id of ids) {
+        await withOperator(id, async () => {
+          await ensureDefaults(sql);
+          await expireUnsigned(sql);
+          await runTick(sql, bundle);
+        });
+      }
       await sql`update automation_jobs set status = 'done', updated_at = now() where id = ${jobId}`;
     } catch (error) {
       const message = error instanceof Error ? error.message : "tick failed";
@@ -748,7 +788,7 @@ async function readDesk(sql: Sql, bundle: Bundle): Promise<DeskView> {
     };
   });
   const realizedRows = await sql<{ pnl: unknown }>`
-    select coalesce(sum(realized_pnl), 0) as pnl from trade_history where close_reason like 'reconciled:%'
+    select coalesce(sum(realized_pnl), 0) as pnl from trade_history where close_reason like 'reconciled:%' and operator_id = ${currentOperator()}
   `;
   const realized = num(realizedRows[0]?.pnl);
   const allocated = positions.reduce((sum, row) => sum + row.collateralUsd, 0);
@@ -772,9 +812,9 @@ async function readDesk(sql: Sql, bundle: Bundle): Promise<DeskView> {
     select id, message, created_at from automation_events order by created_at desc limit 12
   `;
   const notes = await sql<{ id: string; level: string; title: string; body: string; created_at: unknown }>`
-    select id, level, title, body, created_at from notifications order by created_at desc limit 8
+    select id, level, title, body, created_at from notifications where operator_id = ${currentOperator()} order by created_at desc limit 8
   `;
-  const wallet = await sql<{ address: string }>`select address from wallets where id = 'watch'`;
+  const wallet = await sql<{ address: string }>`select address from wallets where id = 'watch' and operator_id = ${currentOperator()}`;
   const address = wallet[0]?.address ?? null;
   const trades = address ? await fetchTrades(address) : { ok: true, detail: "", rows: [] };
   const series = { SOL: [], ETH: [], BTC: [] } as DeskView["series"];
@@ -786,7 +826,7 @@ async function readDesk(sql: Sql, bundle: Bundle): Promise<DeskView> {
     series[asset] = rows.map((row) => ({ t: num(row.open_time), c: num(row.close) })).reverse();
   }
   const executions = await sql<Record<string, unknown>>`
-    select id, kind, status, payload, created_at from orders
+    select id, kind, status, payload, created_at from orders where operator_id = ${currentOperator()}
     order by created_at desc limit 8
   `;
   const backtests = await sql<Record<string, unknown>>`
@@ -798,7 +838,7 @@ async function readDesk(sql: Sql, bundle: Bundle): Promise<DeskView> {
   `;
   const ledger = await sql<Record<string, unknown>>`
     select id, status, detail, usd_amount, sol_amount, signature, created_at
-    from billing_ledger order by created_at desc limit 6
+    from billing_ledger where operator_id = ${currentOperator()} order by created_at desc limit 6
   `;
   const auth = policy.emergency
     ? "Emergency stop. New entries and reopens are blocked. Clearing it does not start the engine."
@@ -975,11 +1015,15 @@ async function readDesk(sql: Sql, bundle: Bundle): Promise<DeskView> {
   };
 }
 
-export async function loadDesk(): Promise<DeskView> {
+export async function loadDesk(operatorId?: string): Promise<DeskView> {
+  if (!inOperator()) {
+    if (!operatorId) throw new Error("No operator scope.");
+    return withOperator(operatorId, () => loadDesk(operatorId));
+  }
   ensureWorker();
   try {
     await Promise.race([
-      tick("request"),
+      tick("request", currentOperator()),
       new Promise((_, reject) => setTimeout(() => reject(new Error("tick slow")), 12_000)),
     ]);
   } catch {
@@ -996,7 +1040,7 @@ function clamp(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, n));
 }
 
-export async function savePolicy(patch: {
+export async function savePolicy(operatorId: string, patch: {
   strategies?: Partial<Record<StrategyId, boolean>>;
   markets?: Partial<Record<Asset, boolean>>;
   maxTradingCapitalUsd?: number;
@@ -1020,6 +1064,7 @@ export async function savePolicy(patch: {
   cooldownAfterLossMinutes?: number;
   reopen?: "off" | "conditional";
 }): Promise<DeskView> {
+  if (!inOperator()) return withOperator(operatorId, () => savePolicy(operatorId, patch));
   const sql = await getSql();
   await ensureDefaults(sql);
   const current = await readPolicy(sql);
@@ -1087,7 +1132,8 @@ export async function savePolicy(patch: {
   return loadDesk();
 }
 
-export async function startEngine(): Promise<DeskView> {
+export async function startEngine(operatorId: string): Promise<DeskView> {
+  if (!inOperator()) return withOperator(operatorId, () => startEngine(operatorId));
   const sql = await getSql();
   await ensureDefaults(sql);
   const policy = await readPolicy(sql);
@@ -1105,7 +1151,8 @@ export async function startEngine(): Promise<DeskView> {
   return loadDesk();
 }
 
-export async function stopEngine(): Promise<DeskView> {
+export async function stopEngine(operatorId: string): Promise<DeskView> {
+  if (!inOperator()) return withOperator(operatorId, () => stopEngine(operatorId));
   const sql = await getSql();
   const policy = await readPolicy(sql);
   await writePolicy(sql, { ...policy, engine: "stopped" });
@@ -1113,7 +1160,8 @@ export async function stopEngine(): Promise<DeskView> {
   return loadDesk();
 }
 
-export async function emergencyStop(): Promise<DeskView> {
+export async function emergencyStop(operatorId: string): Promise<DeskView> {
+  if (!inOperator()) return withOperator(operatorId, () => emergencyStop(operatorId));
   const sql = await getSql();
   const policy = await readPolicy(sql);
   await writePolicy(sql, { ...policy, engine: "stopped", emergency: true, haltReason: "Emergency shutdown." });
@@ -1122,7 +1170,8 @@ export async function emergencyStop(): Promise<DeskView> {
   return loadDesk();
 }
 
-export async function clearEmergency(): Promise<DeskView> {
+export async function clearEmergency(operatorId: string): Promise<DeskView> {
+  if (!inOperator()) return withOperator(operatorId, () => clearEmergency(operatorId));
   const sql = await getSql();
   const policy = await readPolicy(sql);
   await writePolicy(sql, { ...policy, emergency: false, engine: "stopped", haltReason: null });
@@ -1130,19 +1179,20 @@ export async function clearEmergency(): Promise<DeskView> {
   return loadDesk();
 }
 
-export async function setWatchWallet(address: string | null): Promise<DeskView> {
+export async function setWatchWallet(operatorId: string, address: string | null): Promise<DeskView> {
+  if (!inOperator()) return withOperator(operatorId, () => setWatchWallet(operatorId, address));
   const sql = await getSql();
   await ensureDefaults(sql);
   if (!address) {
-    await sql`delete from wallets where id = 'watch'`;
+    await sql`delete from wallets where id = 'watch' and operator_id = ${currentOperator()}`;
     await audit(sql, "wallet", "Cleared the watch address.");
     return loadDesk();
   }
   const clean = assertPublicAddress(address);
   await sql`
-    insert into wallets (id, kind, address, label)
-    values ('watch', 'watch', ${clean}, 'read-only')
-    on conflict (id) do update set address = excluded.address
+    insert into wallets (id, kind, address, label, operator_id)
+    values ('watch', 'watch', ${clean}, 'read-only', ${currentOperator()})
+    on conflict (operator_id, id) do update set address = excluded.address
   `;
   await audit(sql, "wallet", `Watching ${clean}. Public address only. No signing authority was granted.`);
   return loadDesk();
@@ -1157,18 +1207,19 @@ function hitLimit(): void {
   proposalHits.push(now);
 }
 
-export async function proposeTrade(input: {
+export async function proposeTrade(operatorId: string, input: {
   asset: Asset;
   side: Side;
   collateralUsd: number;
   leverage: number;
   highRiskPhrase?: string;
 }): Promise<DeskView> {
+  if (!inOperator()) return withOperator(operatorId, () => proposeTrade(operatorId, input));
   hitLimit();
   const sql = await getSql();
   await ensureDefaults(sql);
   if (!(await pluginEnabled(sql, "jupiter"))) throw new Error("Jupiter is disabled in your provider list.");
-  const wallet = await sql<{ address: string }>`select address from wallets where id = 'watch'`;
+  const wallet = await sql<{ address: string }>`select address from wallets where id = 'watch' and operator_id = ${currentOperator()}`;
   if (!wallet[0]) throw new Error("Save a public watch address before requesting a Jupiter transaction.");
   let policy = await readPolicy(sql);
   if (input.leverage > 5) {
@@ -1212,12 +1263,13 @@ export async function proposeTrade(input: {
   if (authority.length) throw new Error(authority.join(" "));
   const minute = Math.floor(Date.now() / 60_000);
   const idempotencyKey = `manual:${input.asset}:${input.side}:${input.collateralUsd}:${input.leverage}:${minute}`;
+  const storedKey = scopedKey(idempotencyKey);
   const prior = await sql<{ idempotency_key: string }>`
-    select idempotency_key from orders where idempotency_key = ${idempotencyKey}
+    select idempotency_key from orders where idempotency_key = ${storedKey} and operator_id = ${currentOperator()}
   `;
   const claim = claimIdempotency(
     prior.map((row) => row.idempotency_key),
-    idempotencyKey,
+    storedKey,
   );
   if (!claim.ok) throw new Error(`${claim.reason} Nothing new was sent to Jupiter.`);
   const venue = getVenue();
@@ -1281,14 +1333,15 @@ export async function proposeTrade(input: {
   return loadDesk();
 }
 
-export async function requestProtect(input: {
+export async function requestProtect(operatorId: string, input: {
   positionPubkey: string;
   triggerPriceUsd: number;
   requestType: "tp" | "sl";
 }): Promise<DeskView> {
+  if (!inOperator()) return withOperator(operatorId, () => requestProtect(operatorId, input));
   hitLimit();
   const sql = await getSql();
-  const wallet = await sql<{ address: string }>`select address from wallets where id = 'watch'`;
+  const wallet = await sql<{ address: string }>`select address from wallets where id = 'watch' and operator_id = ${currentOperator()}`;
   if (!wallet[0]) throw new Error("A public watch address is required.");
   const built = await getVenue().tpsl({
     walletAddress: wallet[0].address,
@@ -1316,7 +1369,8 @@ export async function requestProtect(input: {
   return loadDesk();
 }
 
-export async function closeLivePosition(positionPubkey: string): Promise<DeskView> {
+export async function closeLivePosition(operatorId: string, positionPubkey: string): Promise<DeskView> {
+  if (!inOperator()) return withOperator(operatorId, () => closeLivePosition(operatorId, positionPubkey));
   hitLimit();
   const sql = await getSql();
   const policy = await readPolicy(sql);
@@ -1351,10 +1405,11 @@ export async function closeLivePosition(positionPubkey: string): Promise<DeskVie
   return loadDesk();
 }
 
-export async function closeAllLive(): Promise<DeskView> {
+export async function closeAllLive(operatorId: string): Promise<DeskView> {
+  if (!inOperator()) return withOperator(operatorId, () => closeAllLive(operatorId));
   hitLimit();
   const sql = await getSql();
-  const wallet = await sql<{ address: string }>`select address from wallets where id = 'watch'`;
+  const wallet = await sql<{ address: string }>`select address from wallets where id = 'watch' and operator_id = ${currentOperator()}`;
   if (!wallet[0]) throw new Error("Save a public watch address first. Nothing was closed.");
   const built = await getVenue().closeAll(wallet[0].address);
   const id = nid("closeall");
@@ -1373,29 +1428,30 @@ export async function closeAllLive(): Promise<DeskView> {
   return loadDesk();
 }
 
-export async function submitSignature(input: { orderId: string; signature: string }): Promise<DeskView> {
+export async function submitSignature(operatorId: string, input: { orderId: string; signature: string }): Promise<DeskView> {
+  if (!inOperator()) return withOperator(operatorId, () => submitSignature(operatorId, input));
   const signature = assertSolanaSignature(input.signature);
   const sql = await getSql();
   if (!(await pluginEnabled(sql, "solana-rpc"))) {
     throw new Error("Solana RPC is disabled. Confirmation is blocked.");
   }
-  const rows = await sql<Record<string, unknown>>`select * from orders where id = ${input.orderId}`;
+  const rows = await sql<Record<string, unknown>>`select * from orders where id = ${input.orderId} and operator_id = ${currentOperator()}`;
   const order = rows[0];
   if (!order) throw new Error("Unknown order.");
   const payload = asObject(order.payload);
   const receipt = await getVenue().confirm(signature);
   g.__jgRpc = "up";
   if (!receipt.found) {
-    await sql`update orders set status = 'SUBMITTED', payload = ${JSON.stringify({ ...payload, signature, detail: "Submitted. Not confirmed on mainnet yet." })}::jsonb where id = ${input.orderId}`;
+    await sql`update orders set status = 'SUBMITTED', payload = ${JSON.stringify({ ...payload, signature, detail: "Submitted. Not confirmed on mainnet yet." })}::jsonb where id = ${input.orderId} and operator_id = ${currentOperator()}`;
     await audit(sql, "submitted", `${signature} not found yet. Not executed.`);
     throw new Error("Signature is not on mainnet yet. Status is SUBMITTED, not executed.");
   }
   if (receipt.err) {
-    await sql`update orders set status = 'FAILED', payload = ${JSON.stringify({ ...payload, signature, detail: receipt.err })}::jsonb where id = ${input.orderId}`;
+    await sql`update orders set status = 'FAILED', payload = ${JSON.stringify({ ...payload, signature, detail: receipt.err })}::jsonb where id = ${input.orderId} and operator_id = ${currentOperator()}`;
     await audit(sql, "failed", receipt.err);
     throw new Error(`Mainnet transaction failed: ${receipt.err}`);
   }
-  const wallet = await sql<{ address: string }>`select address from wallets where id = 'watch'`;
+  const wallet = await sql<{ address: string }>`select address from wallets where id = 'watch' and operator_id = ${currentOperator()}`;
   const remote = wallet[0] ? await getVenue().positions(wallet[0].address) : { ok: false, detail: "No wallet.", rows: [] };
   const expected = typeof payload.positionPubkey === "string" ? payload.positionPubkey : "";
   const kind = String(order.kind);
@@ -1410,7 +1466,7 @@ export async function submitSignature(input: { orderId: string; signature: strin
     chainError: false,
     reconciled,
   });
-  await sql`update orders set status = ${status}, payload = ${JSON.stringify({ ...payload, signature, detail: status === "EXECUTED" ? "Confirmed and reconciled with Jupiter." : "Confirmed on mainnet. Jupiter position book does not match yet." })}::jsonb where id = ${input.orderId}`;
+  await sql`update orders set status = ${status}, payload = ${JSON.stringify({ ...payload, signature, detail: status === "EXECUTED" ? "Confirmed and reconciled with Jupiter." : "Confirmed on mainnet. Jupiter position book does not match yet." })}::jsonb where id = ${input.orderId} and operator_id = ${currentOperator()}`;
   await sql`
     insert into executions (id, order_id, venue, status, signature, payload)
     values (${nid("exec")}, ${input.orderId}, 'solana-mainnet', ${status}, ${signature}, ${JSON.stringify({ reconciled })}::jsonb)
@@ -1426,10 +1482,10 @@ export async function submitSignature(input: { orderId: string; signature: strin
     if (pnl != null) {
       await sql`
         insert into trade_history (
-          id, position_id, asset, side, strategy, realized_pnl, fees_usd, opened_at, closed_at, close_reason
+          id, position_id, asset, side, strategy, realized_pnl, fees_usd, opened_at, closed_at, close_reason, operator_id
         ) values (
           ${nid("trade")}, ${expected || input.orderId}, ${String(payload.asset ?? "SOL")},
-          ${String(payload.side ?? "long")}, 'jupiter', ${pnl}, ${0}, now(), now(), ${"reconciled:decrease"}
+          ${String(payload.side ?? "long")}, 'jupiter', ${pnl}, ${0}, now(), now(), ${"reconciled:decrease"}, ${currentOperator()}
         )
       `;
     }
@@ -1439,9 +1495,10 @@ export async function submitSignature(input: { orderId: string; signature: strin
   return loadDesk();
 }
 
-export async function relaySigned(input: { orderId: string; signedTxBase64: string }): Promise<DeskView> {
+export async function relaySigned(operatorId: string, input: { orderId: string; signedTxBase64: string }): Promise<DeskView> {
+  if (!inOperator()) return withOperator(operatorId, () => relaySigned(operatorId, input));
   const sql = await getSql();
-  const rows = await sql<Record<string, unknown>>`select kind from orders where id = ${input.orderId}`;
+  const rows = await sql<Record<string, unknown>>`select kind from orders where id = ${input.orderId} and operator_id = ${currentOperator()}`;
   if (!rows[0]) throw new Error("Unknown order.");
   const kind = String(rows[0].kind);
   const action = kind.includes("decrease") || kind.includes("close")
@@ -1455,10 +1512,11 @@ export async function relaySigned(input: { orderId: string; signedTxBase64: stri
   });
   if (!relayed.ok) throw new Error(relayed.message);
   await audit(sql, "relay", `Jupiter returned txid ${relayed.txid}. Confirmation still required.`);
-  return submitSignature({ orderId: input.orderId, signature: relayed.txid });
+  return submitSignature(currentOperator(), { orderId: input.orderId, signature: relayed.txid });
 }
 
-export async function setProviderEnabled(input: { id: string; enabled: boolean }): Promise<DeskView> {
+export async function setProviderEnabled(operatorId: string, input: { id: string; enabled: boolean }): Promise<DeskView> {
+  if (!inOperator()) return withOperator(operatorId, () => setProviderEnabled(operatorId, input));
   const spec = providerSpec(input.id);
   if (!spec) throw new Error("Unknown provider.");
   const sql = await getSql();
@@ -1478,7 +1536,8 @@ export async function setProviderEnabled(input: { id: string; enabled: boolean }
   return loadDesk();
 }
 
-export async function testProvider(id: string): Promise<DeskView> {
+export async function testProvider(operatorId: string, id: string): Promise<DeskView> {
+  if (!inOperator()) return withOperator(operatorId, () => testProvider(operatorId, id));
   const spec = providerSpec(id);
   if (!spec) throw new Error("Unknown provider.");
   const sql = await getSql();
@@ -1509,13 +1568,14 @@ export async function testProvider(id: string): Promise<DeskView> {
   return loadDesk();
 }
 
-export async function saveFees(patch: {
+export async function saveFees(operatorId: string, patch: {
   planName?: string;
   monthlyUsd?: number;
   tradingFeeBps?: number;
   automationFeeUsd?: number;
   treasury?: string | null;
 }): Promise<DeskView> {
+  if (!inOperator()) return withOperator(operatorId, () => saveFees(operatorId, patch));
   const sql = await getSql();
   await ensureDefaults(sql);
   const current = await readFee(sql);
@@ -1530,14 +1590,15 @@ export async function saveFees(patch: {
     note: current.note,
   };
   await sql`
-    insert into fee_config (id, payload, updated_at) values ('desk', ${JSON.stringify(next)}::jsonb, now())
+    insert into fee_config (id, payload, updated_at) values (${currentOperator()}, ${JSON.stringify(next)}::jsonb, now())
     on conflict (id) do update set payload = excluded.payload, updated_at = now()
   `;
   await audit(sql, "fees", `Fee schedule updated for new quotes only. Trading capital was not changed.`);
   return loadDesk();
 }
 
-export async function createFeeQuote(): Promise<DeskView> {
+export async function createFeeQuote(operatorId: string): Promise<DeskView> {
+  if (!inOperator()) return withOperator(operatorId, () => createFeeQuote(operatorId));
   const sql = await getSql();
   const fee = await readFee(sql);
   const usd = fee.monthlyUsd + fee.automationFeeUsd;
@@ -1546,19 +1607,19 @@ export async function createFeeQuote(): Promise<DeskView> {
   const reference = `jg_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
   if (!(usd > 0)) {
     await sql`
-      insert into billing_ledger (id, kind, status, usd_amount, reference, detail, payload)
+      insert into billing_ledger (id, kind, status, usd_amount, reference, detail, payload, operator_id)
       values (${nid("bill")}, 'platform_fee', 'NOT_REQUIRED', 0, ${reference},
-        'No platform fee is due. This is not Jupiter or network fee revenue.', '{}'::jsonb)
+        'No platform fee is due. This is not Jupiter or network fee revenue.', '{}'::jsonb, ${currentOperator()})
     `;
     return loadDesk();
   }
   if (!solPrice || solPrice <= 0) throw new Error("No fresh Jupiter SOL price. Quote refused.");
   if (!fee.treasury) {
     await sql`
-      insert into billing_ledger (id, kind, status, usd_amount, sol_usd_rate, rate_source, rate_at, reference, detail)
+      insert into billing_ledger (id, kind, status, usd_amount, sol_usd_rate, rate_source, rate_at, reference, detail, operator_id)
       values (
         ${nid("bill")}, 'platform_fee', 'BLOCKED', ${usd}, ${solPrice}, 'jupiter-market-stats', now(), ${reference},
-        'BLOCKED — treasury is not set. Nothing was credited.'
+        'BLOCKED — treasury is not set. Nothing was credited.', ${currentOperator()}
       )
     `;
     throw new Error("Treasury is not configured. The quote was stored as blocked and was not credited.");
@@ -1566,24 +1627,26 @@ export async function createFeeQuote(): Promise<DeskView> {
   const sol = usd / solPrice;
   await sql`
     insert into billing_ledger (
-      id, kind, status, usd_amount, sol_amount, sol_usd_rate, rate_source, rate_at, reference, detail, payload
+      id, kind, status, usd_amount, sol_amount, sol_usd_rate, rate_source, rate_at, reference, detail, payload, operator_id
     ) values (
       ${nid("bill")}, 'platform_fee', 'AWAITING_PAYMENT', ${usd}, ${sol}, ${solPrice}, 'jupiter-market-stats', now(),
       ${reference},
       ${`Pay ${sol.toFixed(6)} SOL to ${fee.treasury}. Reference ${reference}. Not credited until mainnet confirms the transfer.`},
-      ${JSON.stringify({ treasury: fee.treasury, lamports: Math.ceil(sol * 1_000_000_000), agreement: fee })}::jsonb
+      ${JSON.stringify({ treasury: fee.treasury, lamports: Math.ceil(sol * 1_000_000_000), agreement: fee })}::jsonb,
+      ${currentOperator()}
     )
   `;
   await audit(sql, "fee_quote", `SOL quote ${sol} at ${solPrice}. Not paid.`);
   return loadDesk();
 }
 
-export async function verifyFeePayment(input: { reference: string; signature: string }): Promise<DeskView> {
+export async function verifyFeePayment(operatorId: string, input: { reference: string; signature: string }): Promise<DeskView> {
+  if (!inOperator()) return withOperator(operatorId, () => verifyFeePayment(operatorId, input));
   const signature = assertSolanaSignature(input.signature);
   const sql = await getSql();
   if (!(await pluginEnabled(sql, "solana-rpc"))) throw new Error("Solana RPC is disabled.");
   const rows = await sql<Record<string, unknown>>`
-    select * from billing_ledger where reference = ${input.reference}
+    select * from billing_ledger where reference = ${input.reference} and operator_id = ${currentOperator()}
   `;
   const row = rows[0];
   if (!row) throw new Error("Unknown payment reference.");
@@ -1635,7 +1698,8 @@ async function readTransferLamports(signature: string, treasury: string): Promis
   return lamports;
 }
 
-export async function runStoredBacktest(asset: Asset, strategy: StrategyId): Promise<DeskView> {
+export async function runStoredBacktest(operatorId: string, asset: Asset, strategy: StrategyId): Promise<DeskView> {
+  if (!inOperator()) return withOperator(operatorId, () => runStoredBacktest(operatorId, asset, strategy));
   const sql = await getSql();
   const rows = await sql<{
     open_time: unknown;

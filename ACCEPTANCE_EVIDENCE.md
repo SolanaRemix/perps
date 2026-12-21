@@ -34,4 +34,11 @@ Checked after the venue adapter. Not a claim that a mainnet order was filled.
 25. No Solana localnet or fork was started. This environment has no validator. A fake fork would be a mock, so it was not added. Simulation and confirmation still call mainnet RPC only when a real ticket is requested.
 26. No mainnet transaction was broadcast in this pass. Delegated signing remains BLOCKED. Spot free cash is not shown.
 
+## Operator scope
+
+27. `visibleToOperator` keeps a second operator's wallet row out of the first operator's result. `assertOperatorId` rejects blank ids and ids that contain a colon.
+28. Server functions go through `authMiddleware`. With sign-in off and no `DATABASE_URL`, that middleware resolves `dev-user`. Wallet, order, position, policy, fee, billing, notification, and audit queries include that id. Sign-in was not switched on. Live execution remains BLOCKED.
+29. Unsigned orders older than 30 minutes are marked FAILED on that operator's tick. That is not a close and not a fill.
+
+
 
