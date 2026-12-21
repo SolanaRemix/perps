@@ -2,7 +2,7 @@ import { o as __toESM } from "../_runtime.mjs";
 import { a as createRouter, c as createFileRoute, d as require_jsx_runtime, f as require_react, l as createRootRoute, n as Scripts, o as Outlet, r as HeadContent, s as lazyRouteComponent, u as useRouter } from "../_libs/@tanstack/react-router+[...].mjs";
 import { a as object, i as number, o as string, r as literal, s as union } from "../_libs/zod.mjs";
 import { n as TriangleAlert } from "../_libs/lucide-react.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/router-BtHCipiZ.js
+// node_modules/.nitro/vite/services/ssr/assets/router-7x9pa4QE.js
 var import_jsx_runtime = require_jsx_runtime();
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var FALLBACK_MESSAGE = "An unexpected error occurred. Try reloading the page.";
@@ -387,10 +387,10 @@ var Route$2 = createRootRoute({
 		] })]
 	})
 });
-var $$splitComponentImporter = () => import("./routes-PjlbYs11.mjs");
+var $$splitComponentImporter = () => import("./routes-C-Qva8Ez.mjs");
 var Route$1 = createFileRoute("/")({ component: lazyRouteComponent($$splitComponentImporter, "component") });
 var Route = createFileRoute("/api/health")({ server: { handlers: { GET: async () => {
-	const { ensureWorker, workerStatus } = await import("./desk.server-CTvDn3w9.mjs");
+	const { ensureWorker, workerStatus } = await import("./desk.server-BJ_nX67C.mjs");
 	ensureWorker();
 	return Response.json({
 		ok: true,

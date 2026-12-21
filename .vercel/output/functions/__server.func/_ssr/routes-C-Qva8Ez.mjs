@@ -5,7 +5,7 @@ import { a as object, i as number, n as boolean, o as string, t as _enum } from 
 import { a as ResponsiveContainer, i as Area, n as YAxis, o as Tooltip, r as XAxis, t as AreaChart } from "../_libs/recharts+[...].mjs";
 import { n as TSS_SERVER_FUNCTION, r as getServerFnById, t as createServerFn } from "./ssr.mjs";
 import { d as liquidationDistance, f as liquidationPrice, h as reviewEntry, m as planningPrice, p as openFeeUsd, r as HIGH_RISK_PHRASE, s as STRATEGY_CATALOG } from "./types-CuwfhZyN.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/routes-PjlbYs11.js
+// node_modules/.nitro/vite/services/ssr/assets/routes-C-Qva8Ez.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
 var createSsrRpc = (functionId) => {
@@ -347,7 +347,8 @@ function DeskApp() {
 				}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
 					tab === "home" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Home, {
 						desk,
-						onTrade: () => setTab("trade")
+						onTrade: () => setTab("trade"),
+						onKill: () => void run(() => tripEmergency())
 					}) : null,
 					tab === "trade" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trade, {
 						desk,
@@ -473,7 +474,7 @@ function NavButton({ item, on, onClick }) {
 		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, { size: 15 }), item.label]
 	});
 }
-function Home({ desk, onTrade }) {
+function Home({ desk, onTrade, onKill }) {
 	const sol = desk.markets.find((row) => row.asset === "SOL");
 	const chart = (desk.series.SOL ?? []).map((point) => ({
 		t: point.t,
@@ -529,9 +530,19 @@ function Home({ desk, onTrade }) {
 					detail: "Hard limit. Not wallet equity."
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Stat, {
-					label: "Available",
+					label: "Account equity",
+					value: desk.capital.account.verified && desk.capital.account.equityUsd != null ? money(desk.capital.account.equityUsd) : "Unverified",
+					detail: desk.capital.account.label
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Stat, {
+					label: "Authorized remainder",
 					value: money(desk.capital.availableUsd),
-					detail: "Remaining inside that limit."
+					detail: "Inside your cap. Not free wallet cash."
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Stat, {
+					label: "Free cash",
+					value: "Not read",
+					detail: "Spot balances are not queried and are not shown as cash."
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Stat, {
 					label: "Locked margin",
@@ -552,18 +563,23 @@ function Home({ desk, onTrade }) {
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Stat, {
 					label: "Drawdown",
-					value: "—",
-					detail: `Cap ${desk.policy.maxDrawdownPct}%. No verified equity curve.`
+					value: desk.capital.drawdownPct == null ? "Unverified" : `${desk.capital.drawdownPct.toFixed(2)}%`,
+					detail: `Cap ${desk.policy.maxDrawdownPct}%. From reconciled loss only.`
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Stat, {
 					label: "Engine",
-					value: desk.policy.emergency ? "Emergency" : desk.policy.engine === "running" ? "Armed" : "Stopped",
+					value: desk.policy.emergency ? "Kill switch" : desk.policy.engine === "running" ? "Armed" : "Stopped",
 					detail: desk.worker.lastNote ?? "Worker note unavailable."
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Stat, {
+					label: "Authorization",
+					value: desk.custody.delegatedSigner,
+					detail: desk.authorization
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Stat, {
 					label: "Live execution",
 					value: desk.liveExecution,
-					detail: desk.custody.delegatedSigner === "BLOCKED" ? "No delegated signer." : desk.authorization
+					detail: "A passing simulation is still not a fill."
 				})
 			]
 		}),
@@ -606,21 +622,30 @@ function Home({ desk, onTrade }) {
 					})
 				})
 			}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "mt-3 flex items-center justify-between gap-3",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-					className: "text-xs text-subtle",
-					children: [
-						"Pool long ",
-						money(sol?.longLiquidityUsd),
-						" · short ",
-						money(sol?.shortLiquidityUsd)
-					]
-				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-					type: "button",
-					className: primaryBtn,
-					onClick: onTrade,
-					children: "Open ticket"
-				})]
+				className: "mt-3 flex flex-wrap items-center justify-between gap-3",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+						className: "text-xs text-subtle",
+						children: [
+							"Pool long ",
+							money(sol?.longLiquidityUsd),
+							" · short ",
+							money(sol?.shortLiquidityUsd)
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						type: "button",
+						className: primaryBtn,
+						onClick: onTrade,
+						children: "Open ticket"
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						type: "button",
+						className: dangerBtn,
+						onClick: onKill,
+						children: "Kill switch"
+					})
+				]
 			})]
 		})
 	] });
@@ -674,7 +699,7 @@ function Trade(props) {
 			children: [
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 					className: "mb-3 text-sm text-muted",
-					children: "Risk runs before Jupiter is asked for a transaction. A built transaction is not a fill. Broadcast stays blocked until a signature is confirmed and the position book matches."
+					children: "Risk runs before Jupiter is asked for a transaction. Mainnet simulation runs before the unsigned transaction is stored. A passing simulation is not a fill. Broadcast stays blocked until a signature is confirmed and the position book matches."
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 					className: "mb-3 grid grid-cols-3 gap-2",

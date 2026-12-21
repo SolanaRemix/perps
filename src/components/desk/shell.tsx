@@ -174,9 +174,14 @@ export function DeskApp() {
   const [feeRef, setFeeRef] = useState("");
   const [draft, setDraft] = useState<Policy | null>(null);
 
+  const [reload, setReload] = useState(0);
+
   useEffect(() => {
     let stop = false;
+    let inflight = false;
     const pull = () => {
+      if (inflight) return;
+      inflight = true;
       getDesk()
         .then((next) => {
           if (stop) return;
@@ -188,6 +193,9 @@ export function DeskApp() {
         })
         .catch((err: unknown) => {
           if (!stop) setError(err instanceof Error ? err.message : "Desk unavailable");
+        })
+        .finally(() => {
+          inflight = false;
         });
     };
     pull();
@@ -196,7 +204,7 @@ export function DeskApp() {
       stop = true;
       clearInterval(timer);
     };
-  }, [orderId]);
+  }, [orderId, reload]);
 
   async function run(fn: () => Promise<DeskView>) {
     setPending(true);
@@ -239,10 +247,17 @@ export function DeskApp() {
 
       <main className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-4 pb-28 md:pb-10">
         {error ? (
-          <p className="rounded-xl border border-down/40 bg-surface/80 px-4 py-3 text-sm text-down">{error}</p>
+          <p className="rounded-xl border border-down/40 bg-surface/80 px-4 py-3 text-sm text-down">
+            {error}
+            <button type="button" className={`${quietBtn} mt-3`} onClick={() => setReload((value) => value + 1)}>
+              Retry
+            </button>
+          </p>
         ) : null}
         {!desk || !policy ? (
-          <p className="text-sm text-muted">Reading Jupiter mainnet. No simulated book is shown as an account.</p>
+          error ? null : (
+            <p className="text-sm text-muted">Reading Jupiter mainnet. No simulated book is shown as an account.</p>
+          )
         ) : (
           <>
             {tab === "home" ? (
@@ -416,7 +431,15 @@ function Home({ desk, onTrade, onKill }: { desk: DeskView; onTrade: () => void; 
         <Stat label="Authorized capital" value={money(desk.capital.authorizedUsd)} detail="Hard limit. Not wallet equity." />
         <Stat
           label="Account equity"
-          value={desk.capital.account.verified && desk.capital.account.equityUsd != null ? money(desk.capital.account.equityUsd) : "Unverified"}
+          value={
+            !desk.wallet.address
+              ? "No address"
+              : desk.capital.account.verified && desk.capital.account.equityUsd != null
+                ? money(desk.capital.account.equityUsd)
+                : desk.capital.account.verified
+                  ? "Flat"
+                  : "Unavailable"
+          }
           detail={desk.capital.account.label}
         />
         <Stat label="Authorized remainder" value={money(desk.capital.availableUsd)} detail="Inside your cap. Not free wallet cash." />
@@ -436,8 +459,18 @@ function Home({ desk, onTrade, onKill }: { desk: DeskView; onTrade: () => void; 
         />
         <Stat
           label="Drawdown"
-          value={desk.capital.drawdownPct == null ? "Unverified" : `${desk.capital.drawdownPct.toFixed(2)}%`}
-          detail={`Cap ${desk.policy.maxDrawdownPct}%. From reconciled loss only.`}
+          value={
+            desk.capital.drawdownPct == null
+              ? desk.wallet.address
+                ? "Unavailable"
+                : "—"
+              : `${desk.capital.drawdownPct.toFixed(2)}%`
+          }
+          detail={
+            desk.wallet.address
+              ? `Cap ${desk.policy.maxDrawdownPct}%. From reconciled loss only.`
+              : "Needs a watch address. Not a failed read."
+          }
         />
         <Stat
           label="Engine"

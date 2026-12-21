@@ -1,6 +1,6 @@
 import { n as TSS_SERVER_FUNCTION, t as createServerFn } from "./ssr.mjs";
 import { a as object, i as number, n as boolean, o as string, t as _enum } from "../_libs/zod.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/api-CAjSeycj.js
+// node_modules/.nitro/vite/services/ssr/assets/api-BS1Tj4TV.js
 var createServerRpc = (serverFnMeta, splitImportFn) => {
 	const url = "/_serverFn/" + serverFnMeta.id;
 	return Object.assign(splitImportFn, {
@@ -77,7 +77,7 @@ var getDesk_createServerFn_handler = createServerRpc({
 	filename: "src/lib/gods/api.ts"
 }, (opts) => getDesk.__executeServer(opts));
 var getDesk = createServerFn({ method: "GET" }).handler(getDesk_createServerFn_handler, async () => {
-	const { loadDesk } = await import("./desk.server-CTvDn3w9.mjs");
+	const { loadDesk } = await import("./desk.server-BJ_nX67C.mjs");
 	return loadDesk();
 });
 var updatePolicy_createServerFn_handler = createServerRpc({
@@ -86,7 +86,7 @@ var updatePolicy_createServerFn_handler = createServerRpc({
 	filename: "src/lib/gods/api.ts"
 }, (opts) => updatePolicy.__executeServer(opts));
 var updatePolicy = createServerFn({ method: "POST" }).validator((input) => policyPatch.parse(input)).handler(updatePolicy_createServerFn_handler, async ({ data }) => {
-	const { savePolicy } = await import("./desk.server-CTvDn3w9.mjs");
+	const { savePolicy } = await import("./desk.server-BJ_nX67C.mjs");
 	return savePolicy(data);
 });
 var startAutopilot_createServerFn_handler = createServerRpc({
@@ -95,7 +95,7 @@ var startAutopilot_createServerFn_handler = createServerRpc({
 	filename: "src/lib/gods/api.ts"
 }, (opts) => startAutopilot.__executeServer(opts));
 var startAutopilot = createServerFn({ method: "POST" }).handler(startAutopilot_createServerFn_handler, async () => {
-	const { startEngine } = await import("./desk.server-CTvDn3w9.mjs");
+	const { startEngine } = await import("./desk.server-BJ_nX67C.mjs");
 	return startEngine();
 });
 var stopAutopilot_createServerFn_handler = createServerRpc({
@@ -104,7 +104,7 @@ var stopAutopilot_createServerFn_handler = createServerRpc({
 	filename: "src/lib/gods/api.ts"
 }, (opts) => stopAutopilot.__executeServer(opts));
 var stopAutopilot = createServerFn({ method: "POST" }).handler(stopAutopilot_createServerFn_handler, async () => {
-	const { stopEngine } = await import("./desk.server-CTvDn3w9.mjs");
+	const { stopEngine } = await import("./desk.server-BJ_nX67C.mjs");
 	return stopEngine();
 });
 var tripEmergency_createServerFn_handler = createServerRpc({
@@ -113,7 +113,7 @@ var tripEmergency_createServerFn_handler = createServerRpc({
 	filename: "src/lib/gods/api.ts"
 }, (opts) => tripEmergency.__executeServer(opts));
 var tripEmergency = createServerFn({ method: "POST" }).handler(tripEmergency_createServerFn_handler, async () => {
-	const { emergencyStop } = await import("./desk.server-CTvDn3w9.mjs");
+	const { emergencyStop } = await import("./desk.server-BJ_nX67C.mjs");
 	return emergencyStop();
 });
 var liftEmergency_createServerFn_handler = createServerRpc({
@@ -122,7 +122,7 @@ var liftEmergency_createServerFn_handler = createServerRpc({
 	filename: "src/lib/gods/api.ts"
 }, (opts) => liftEmergency.__executeServer(opts));
 var liftEmergency = createServerFn({ method: "POST" }).handler(liftEmergency_createServerFn_handler, async () => {
-	const { clearEmergency } = await import("./desk.server-CTvDn3w9.mjs");
+	const { clearEmergency } = await import("./desk.server-BJ_nX67C.mjs");
 	return clearEmergency();
 });
 var closeAll_createServerFn_handler = createServerRpc({
@@ -131,7 +131,7 @@ var closeAll_createServerFn_handler = createServerRpc({
 	filename: "src/lib/gods/api.ts"
 }, (opts) => closeAll.__executeServer(opts));
 var closeAll = createServerFn({ method: "POST" }).handler(closeAll_createServerFn_handler, async () => {
-	const { closeAllLive } = await import("./desk.server-CTvDn3w9.mjs");
+	const { closeAllLive } = await import("./desk.server-BJ_nX67C.mjs");
 	return closeAllLive();
 });
 var closeOne_createServerFn_handler = createServerRpc({
@@ -140,7 +140,7 @@ var closeOne_createServerFn_handler = createServerRpc({
 	filename: "src/lib/gods/api.ts"
 }, (opts) => closeOne.__executeServer(opts));
 var closeOne = createServerFn({ method: "POST" }).validator((input) => object({ positionPubkey: string().min(32).max(64) }).parse(input)).handler(closeOne_createServerFn_handler, async ({ data }) => {
-	const { closeLivePosition } = await import("./desk.server-CTvDn3w9.mjs");
+	const { closeLivePosition } = await import("./desk.server-BJ_nX67C.mjs");
 	return closeLivePosition(data.positionPubkey);
 });
 var protectPosition_createServerFn_handler = createServerRpc({
@@ -153,7 +153,7 @@ var protectPosition = createServerFn({ method: "POST" }).validator((input) => ob
 	triggerPriceUsd: number().positive(),
 	requestType: _enum(["tp", "sl"])
 }).parse(input)).handler(protectPosition_createServerFn_handler, async ({ data }) => {
-	const { requestProtect } = await import("./desk.server-CTvDn3w9.mjs");
+	const { requestProtect } = await import("./desk.server-BJ_nX67C.mjs");
 	return requestProtect(data);
 });
 var saveWallet_createServerFn_handler = createServerRpc({
@@ -162,7 +162,7 @@ var saveWallet_createServerFn_handler = createServerRpc({
 	filename: "src/lib/gods/api.ts"
 }, (opts) => saveWallet.__executeServer(opts));
 var saveWallet = createServerFn({ method: "POST" }).validator((input) => object({ address: string().max(120).nullable() }).parse(input)).handler(saveWallet_createServerFn_handler, async ({ data }) => {
-	const { setWatchWallet } = await import("./desk.server-CTvDn3w9.mjs");
+	const { setWatchWallet } = await import("./desk.server-BJ_nX67C.mjs");
 	return setWatchWallet(data.address);
 });
 var requestProposal_createServerFn_handler = createServerRpc({
@@ -171,7 +171,7 @@ var requestProposal_createServerFn_handler = createServerRpc({
 	filename: "src/lib/gods/api.ts"
 }, (opts) => requestProposal.__executeServer(opts));
 var requestProposal = createServerFn({ method: "POST" }).validator((input) => trade.parse(input)).handler(requestProposal_createServerFn_handler, async ({ data }) => {
-	const { proposeTrade } = await import("./desk.server-CTvDn3w9.mjs");
+	const { proposeTrade } = await import("./desk.server-BJ_nX67C.mjs");
 	return proposeTrade(data);
 });
 var submitSignature_createServerFn_handler = createServerRpc({
@@ -183,7 +183,7 @@ var submitSignature = createServerFn({ method: "POST" }).validator((input) => ob
 	orderId: string().min(4).max(80),
 	signature: string().min(32).max(120)
 }).parse(input)).handler(submitSignature_createServerFn_handler, async ({ data }) => {
-	const { submitSignature: confirm } = await import("./desk.server-CTvDn3w9.mjs");
+	const { submitSignature: confirm } = await import("./desk.server-BJ_nX67C.mjs");
 	return confirm(data);
 });
 var relaySigned_createServerFn_handler = createServerRpc({
@@ -195,7 +195,7 @@ var relaySigned = createServerFn({ method: "POST" }).validator((input) => object
 	orderId: string().min(4).max(80),
 	signedTxBase64: string().min(32).max(2e4)
 }).parse(input)).handler(relaySigned_createServerFn_handler, async ({ data }) => {
-	const { relaySigned: relay } = await import("./desk.server-CTvDn3w9.mjs");
+	const { relaySigned: relay } = await import("./desk.server-BJ_nX67C.mjs");
 	return relay(data);
 });
 var runBacktest_createServerFn_handler = createServerRpc({
@@ -207,7 +207,7 @@ var runBacktest = createServerFn({ method: "POST" }).validator((input) => object
 	asset,
 	strategy
 }).parse(input)).handler(runBacktest_createServerFn_handler, async ({ data }) => {
-	const { runStoredBacktest } = await import("./desk.server-CTvDn3w9.mjs");
+	const { runStoredBacktest } = await import("./desk.server-BJ_nX67C.mjs");
 	return runStoredBacktest(data.asset, data.strategy);
 });
 var setProvider_createServerFn_handler = createServerRpc({
@@ -219,7 +219,7 @@ var setProvider = createServerFn({ method: "POST" }).validator((input) => object
 	id: string().max(40),
 	enabled: boolean()
 }).parse(input)).handler(setProvider_createServerFn_handler, async ({ data }) => {
-	const { setProviderEnabled } = await import("./desk.server-CTvDn3w9.mjs");
+	const { setProviderEnabled } = await import("./desk.server-BJ_nX67C.mjs");
 	return setProviderEnabled(data);
 });
 var testProvider_createServerFn_handler = createServerRpc({
@@ -228,7 +228,7 @@ var testProvider_createServerFn_handler = createServerRpc({
 	filename: "src/lib/gods/api.ts"
 }, (opts) => testProvider.__executeServer(opts));
 var testProvider = createServerFn({ method: "POST" }).validator((input) => object({ id: string().max(40) }).parse(input)).handler(testProvider_createServerFn_handler, async ({ data }) => {
-	const { testProvider: test } = await import("./desk.server-CTvDn3w9.mjs");
+	const { testProvider: test } = await import("./desk.server-BJ_nX67C.mjs");
 	return test(data.id);
 });
 var saveFees_createServerFn_handler = createServerRpc({
@@ -243,7 +243,7 @@ var saveFees = createServerFn({ method: "POST" }).validator((input) => object({
 	automationFeeUsd: number().optional(),
 	treasury: string().max(64).nullable().optional()
 }).parse(input)).handler(saveFees_createServerFn_handler, async ({ data }) => {
-	const { saveFees: save } = await import("./desk.server-CTvDn3w9.mjs");
+	const { saveFees: save } = await import("./desk.server-BJ_nX67C.mjs");
 	return save(data);
 });
 var quoteFee_createServerFn_handler = createServerRpc({
@@ -252,7 +252,7 @@ var quoteFee_createServerFn_handler = createServerRpc({
 	filename: "src/lib/gods/api.ts"
 }, (opts) => quoteFee.__executeServer(opts));
 var quoteFee = createServerFn({ method: "POST" }).handler(quoteFee_createServerFn_handler, async () => {
-	const { createFeeQuote } = await import("./desk.server-CTvDn3w9.mjs");
+	const { createFeeQuote } = await import("./desk.server-BJ_nX67C.mjs");
 	return createFeeQuote();
 });
 var verifyFee_createServerFn_handler = createServerRpc({
@@ -264,7 +264,7 @@ var verifyFee = createServerFn({ method: "POST" }).validator((input) => object({
 	reference: string().min(4).max(80),
 	signature: string().min(32).max(120)
 }).parse(input)).handler(verifyFee_createServerFn_handler, async ({ data }) => {
-	const { verifyFeePayment } = await import("./desk.server-CTvDn3w9.mjs");
+	const { verifyFeePayment } = await import("./desk.server-BJ_nX67C.mjs");
 	return verifyFeePayment(data);
 });
 export { closeAll_createServerFn_handler, closeOne_createServerFn_handler, getDesk_createServerFn_handler, liftEmergency_createServerFn_handler, protectPosition_createServerFn_handler, quoteFee_createServerFn_handler, relaySigned_createServerFn_handler, requestProposal_createServerFn_handler, runBacktest_createServerFn_handler, saveFees_createServerFn_handler, saveWallet_createServerFn_handler, setProvider_createServerFn_handler, startAutopilot_createServerFn_handler, stopAutopilot_createServerFn_handler, submitSignature_createServerFn_handler, testProvider_createServerFn_handler, tripEmergency_createServerFn_handler, updatePolicy_createServerFn_handler, verifyFee_createServerFn_handler };

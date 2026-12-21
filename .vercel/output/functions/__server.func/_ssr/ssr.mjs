@@ -483,7 +483,7 @@ function getSerializedResponseState() {
 * the dev styles URL for route-scoped CSS collection.
 */
 async function getStartManifest(matchedRoutes) {
-	const { tsrStartManifest } = await import("../_tanstack-start-manifest_v-BTMZMf3K.mjs");
+	const { tsrStartManifest } = await import("../_tanstack-start-manifest_v-B68spkhb.mjs");
 	const startManifest = tsrStartManifest();
 	let routes = startManifest.routes;
 	routes[rootRouteId];
@@ -505,79 +505,79 @@ async function getStartManifest(matchedRoutes) {
 var manifest = {
 	"067a9cbeebd28a5c5ce596a13b008b16bf29e70c96aeab513e9f7fa6c51c0bd5": {
 		functionName: "protectPosition_createServerFn_handler",
-		importer: () => import("./api-CAjSeycj.mjs")
+		importer: () => import("./api-BS1Tj4TV.mjs")
 	},
 	"07ad4465ffd58bd28f80e5f34fafef66640c9834df6b9b0055aa9e540650ea3e": {
 		functionName: "verifyFee_createServerFn_handler",
-		importer: () => import("./api-CAjSeycj.mjs")
+		importer: () => import("./api-BS1Tj4TV.mjs")
 	},
 	"12134aecc7b7cac6439e5bd9df384a27aefcfc8f3f78352a3b06c67d7253abd0": {
 		functionName: "closeAll_createServerFn_handler",
-		importer: () => import("./api-CAjSeycj.mjs")
+		importer: () => import("./api-BS1Tj4TV.mjs")
 	},
 	"12749c4e38b0e5dc5d0b7e21a1a3ed18306a2c2d826ee54307859cbaa940397c": {
 		functionName: "quoteFee_createServerFn_handler",
-		importer: () => import("./api-CAjSeycj.mjs")
+		importer: () => import("./api-BS1Tj4TV.mjs")
 	},
 	"1bf3c650d9bd501dd21892bb30e6aa89015c221d56b11194a9384ef564ced4f4": {
 		functionName: "runBacktest_createServerFn_handler",
-		importer: () => import("./api-CAjSeycj.mjs")
+		importer: () => import("./api-BS1Tj4TV.mjs")
 	},
 	"233eb96240e8d41ac8865cf857224dee1f0076f219dab9247bca038ca58a75f3": {
 		functionName: "stopAutopilot_createServerFn_handler",
-		importer: () => import("./api-CAjSeycj.mjs")
+		importer: () => import("./api-BS1Tj4TV.mjs")
 	},
 	"23d4e672669d4417d4d0671de09896034856ff348a779b2620e762cf85763c0c": {
 		functionName: "liftEmergency_createServerFn_handler",
-		importer: () => import("./api-CAjSeycj.mjs")
+		importer: () => import("./api-BS1Tj4TV.mjs")
 	},
 	"26ac398b0e143d0d08c62035a8a2bc3671012b7fe242f1cb5e92ecd448c433a8": {
 		functionName: "getDesk_createServerFn_handler",
-		importer: () => import("./api-CAjSeycj.mjs")
+		importer: () => import("./api-BS1Tj4TV.mjs")
 	},
 	"2de86ef72b4eaa5cdcb9222f2a9302a2fd59661f676d6a7f9f799a9148cdd8db": {
 		functionName: "startAutopilot_createServerFn_handler",
-		importer: () => import("./api-CAjSeycj.mjs")
+		importer: () => import("./api-BS1Tj4TV.mjs")
 	},
 	"31696077d859e7fdf2bb03db8025a3be30b92546712eb2313ab1b2e35da3cb3c": {
 		functionName: "submitSignature_createServerFn_handler",
-		importer: () => import("./api-CAjSeycj.mjs")
+		importer: () => import("./api-BS1Tj4TV.mjs")
 	},
 	"616968d780fbaaf52a8dcde221774bda64fae3a07b794022b6a88504e2c411a7": {
 		functionName: "testProvider_createServerFn_handler",
-		importer: () => import("./api-CAjSeycj.mjs")
+		importer: () => import("./api-BS1Tj4TV.mjs")
 	},
 	"7644310eb99a5d91bed3ae2b4755d55a1ce0c9d2cdb105bf99f0c857fa8e9af8": {
 		functionName: "updatePolicy_createServerFn_handler",
-		importer: () => import("./api-CAjSeycj.mjs")
+		importer: () => import("./api-BS1Tj4TV.mjs")
 	},
 	"88c6db0646ba2e383d3a7c7e12f6dd67b35a8a6962dbc5bae2c040232b729450": {
 		functionName: "tripEmergency_createServerFn_handler",
-		importer: () => import("./api-CAjSeycj.mjs")
+		importer: () => import("./api-BS1Tj4TV.mjs")
 	},
 	"8952c2922f6e8777693452ce6e2a139e33d3e58cccd2ffab96bc374233f76529": {
 		functionName: "saveFees_createServerFn_handler",
-		importer: () => import("./api-CAjSeycj.mjs")
+		importer: () => import("./api-BS1Tj4TV.mjs")
 	},
 	"be7e49e2424345bb444f3a69f16168e08bc15326b70b27aa3aa727b99b00a238": {
 		functionName: "saveWallet_createServerFn_handler",
-		importer: () => import("./api-CAjSeycj.mjs")
+		importer: () => import("./api-BS1Tj4TV.mjs")
 	},
 	"d3aa2aa47f9f4bb28226748c41f9ec7949bf480f90c36bcd40ecac426692f342": {
 		functionName: "relaySigned_createServerFn_handler",
-		importer: () => import("./api-CAjSeycj.mjs")
+		importer: () => import("./api-BS1Tj4TV.mjs")
 	},
 	"f31cf59b92a2c58ec5b4a74581fd8a8be58f70dec8deffc314892d17211f7d73": {
 		functionName: "setProvider_createServerFn_handler",
-		importer: () => import("./api-CAjSeycj.mjs")
+		importer: () => import("./api-BS1Tj4TV.mjs")
 	},
 	"f6aa87f07c4ea06de0c5f1b964a39e98edd9489d9a65e5f159fad689082485c2": {
 		functionName: "requestProposal_createServerFn_handler",
-		importer: () => import("./api-CAjSeycj.mjs")
+		importer: () => import("./api-BS1Tj4TV.mjs")
 	},
 	"fdedc33ce9ef33f4f51b2e789027e5d1ea761b712209f44e678928a0e3552120": {
 		functionName: "closeOne_createServerFn_handler",
-		importer: () => import("./api-CAjSeycj.mjs")
+		importer: () => import("./api-BS1Tj4TV.mjs")
 	}
 };
 async function getServerFnById(id, access) {
@@ -2064,7 +2064,7 @@ var getBaseManifest = getProdBaseManifest;
 var createEarlyHintsForRequest = createEarlyHintsCollector;
 async function loadEntries() {
 	const [routerEntry, startEntry, pluginAdapters] = await Promise.all([
-		import("./router-BtHCipiZ.mjs"),
+		import("./router-7x9pa4QE.mjs"),
 		import("./start-COmmreO7.mjs"),
 		import("./empty-plugin-adapters-CeyhLWeJ.mjs")
 	]);

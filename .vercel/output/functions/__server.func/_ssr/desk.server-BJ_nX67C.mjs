@@ -1,7 +1,8 @@
 import { _ as strategyName, a as MARKETS, c as STRATEGY_VERSION, d as liquidationDistance, f as liquidationPrice, g as stopsFor, h as reviewEntry, i as LEVERAGE_SOURCE, l as assessMarket, m as planningPrice, n as DEFAULT_POLICY, o as PERPS_API, p as openFeeUsd, r as HIGH_RISK_PHRASE, s as STRATEGY_CATALOG, t as ASSETS, u as closeFeeUsd } from "./types-CuwfhZyN.mjs";
-// node_modules/.nitro/vite/services/ssr/assets/desk.server-CTvDn3w9.js
+// node_modules/.nitro/vite/services/ssr/assets/desk.server-BJ_nX67C.js
 var _0002_jupiter_gods_default = "create table if not exists users (\n  id text primary key,\n  role text not null default 'operator',\n  created_at timestamptz not null default now()\n);\n\ncreate table if not exists wallets (\n  id text primary key,\n  kind text not null,\n  address text not null,\n  label text,\n  created_at timestamptz not null default now()\n);\n\ncreate table if not exists automation_wallets (\n  id text primary key,\n  address text,\n  status text not null,\n  reason text not null,\n  created_at timestamptz not null default now()\n);\n\ncreate table if not exists signer_authorizations (\n  id text primary key,\n  status text not null,\n  reason text not null,\n  updated_at timestamptz not null default now()\n);\n\ncreate table if not exists strategies (\n  id text primary key,\n  name text not null,\n  summary text not null,\n  enabled boolean not null default false\n);\n\ncreate table if not exists strategy_versions (\n  strategy_id text not null,\n  version text not null,\n  created_at timestamptz not null default now(),\n  primary key (strategy_id, version)\n);\n\ncreate table if not exists market_snapshots (\n  id bigserial primary key,\n  asset text not null,\n  source text not null,\n  price numeric not null,\n  price_change_24h numeric,\n  high_24h numeric,\n  low_24h numeric,\n  volume numeric,\n  observed_at timestamptz not null default now()\n);\n\ncreate index if not exists market_snapshots_asset_time_idx\n  on market_snapshots (asset, observed_at desc);\n\ncreate table if not exists candles (\n  asset text not null,\n  interval text not null,\n  open_time bigint not null,\n  open numeric not null,\n  high numeric not null,\n  low numeric not null,\n  close numeric not null,\n  volume numeric not null,\n  source text not null,\n  primary key (asset, interval, open_time)\n);\n\ncreate table if not exists signals (\n  id text primary key,\n  asset text not null,\n  strategy text not null,\n  side text not null,\n  confidence numeric not null,\n  reason text not null,\n  status text not null,\n  payload jsonb not null,\n  created_at timestamptz not null default now()\n);\n\ncreate table if not exists signal_evaluations (\n  id text primary key,\n  signal_id text,\n  decision text not null,\n  reasons jsonb not null,\n  created_at timestamptz not null default now()\n);\n\ncreate table if not exists risk_profiles (\n  id text primary key,\n  payload jsonb not null,\n  updated_at timestamptz not null default now()\n);\n\ncreate table if not exists automation_policies (\n  id text primary key,\n  payload jsonb not null,\n  updated_at timestamptz not null default now()\n);\n\ncreate table if not exists paper_accounts (\n  id text primary key,\n  cash_usd numeric not null,\n  peak_equity numeric not null,\n  updated_at timestamptz not null default now()\n);\n\ncreate table if not exists positions (\n  id text primary key,\n  venue text not null,\n  asset text not null,\n  side text not null,\n  status text not null,\n  leverage numeric not null,\n  collateral_usd numeric not null,\n  size_usd numeric not null,\n  entry_price numeric not null,\n  mark_price numeric,\n  liquidation_price numeric,\n  stop_price numeric,\n  target_price numeric,\n  strategy text,\n  opened_at timestamptz not null default now(),\n  closed_at timestamptz,\n  close_reason text,\n  realized_pnl numeric,\n  fees_usd numeric not null default 0,\n  deadline_ms bigint,\n  idempotency_key text,\n  payload jsonb not null default '{}'::jsonb\n);\n\ncreate table if not exists orders (\n  id text primary key,\n  position_id text,\n  kind text not null,\n  status text not null,\n  idempotency_key text unique,\n  payload jsonb not null,\n  created_at timestamptz not null default now()\n);\n\ncreate table if not exists executions (\n  id text primary key,\n  order_id text,\n  venue text not null,\n  status text not null,\n  signature text,\n  payload jsonb not null,\n  created_at timestamptz not null default now()\n);\n\ncreate table if not exists trade_history (\n  id text primary key,\n  position_id text not null,\n  asset text not null,\n  side text not null,\n  strategy text,\n  realized_pnl numeric not null,\n  fees_usd numeric not null,\n  opened_at timestamptz not null,\n  closed_at timestamptz not null,\n  close_reason text not null\n);\n\ncreate table if not exists automation_jobs (\n  id text primary key,\n  kind text not null,\n  status text not null,\n  idempotency_key text unique,\n  attempts integer not null default 0,\n  payload jsonb not null default '{}'::jsonb,\n  last_error text,\n  created_at timestamptz not null default now(),\n  updated_at timestamptz not null default now()\n);\n\ncreate table if not exists automation_events (\n  id text primary key,\n  kind text not null,\n  message text not null,\n  payload jsonb not null default '{}'::jsonb,\n  created_at timestamptz not null default now()\n);\n\ncreate table if not exists provider_health (\n  provider text primary key,\n  status text not null,\n  detail text,\n  checked_at timestamptz not null default now()\n);\n\ncreate table if not exists notifications (\n  id text primary key,\n  level text not null,\n  title text not null,\n  body text not null,\n  created_at timestamptz not null default now(),\n  read_at timestamptz\n);\n\ncreate table if not exists audit_logs (\n  id text primary key,\n  action text not null,\n  detail text not null,\n  created_at timestamptz not null default now()\n);\n\ncreate table if not exists system_metrics (\n  id text primary key,\n  name text not null,\n  value numeric not null,\n  recorded_at timestamptz not null default now()\n);\n\ncreate table if not exists equity_points (\n  id bigserial primary key,\n  equity numeric not null,\n  recorded_at timestamptz not null default now()\n);\n\ncreate table if not exists backtest_runs (\n  id text primary key,\n  asset text not null,\n  strategy text not null,\n  trades integer not null,\n  wins integer not null,\n  pnl numeric not null,\n  max_drawdown numeric not null,\n  source text not null,\n  created_at timestamptz not null default now()\n);\n\ncreate table if not exists engine_lock (\n  id text primary key,\n  owner text not null,\n  expires_at timestamptz not null\n);\n\ninsert into signer_authorizations (id, status, reason)\nvalues (\n  'desk',\n  'BLOCKED',\n  'Live signing is blocked. Jupiter position authority is the owner wallet. No narrowly scoped delegate is configured, and this deployment has no KMS or HSM. Private keys are never created or stored here.'\n)\non conflict (id) do nothing;\n\ninsert into automation_wallets (id, address, status, reason)\nvalues (\n  'desk',\n  null,\n  'BLOCKED',\n  'An automation wallet is not created until a user-authorized external signer exists.'\n)\non conflict (id) do nothing;\n";
 var _0003_mainnet_execution_default = "-- Mainnet execution, provider plugins, and SOL billing.\n-- Paper rows are voided, not replayed. Historical paper tables stay in place.\n\nalter table positions add column if not exists signature text;\n\nupdate positions\nset status = 'void_removed_paper',\n    close_reason = 'paper_trading_removed',\n    closed_at = coalesce(closed_at, now())\nwhere venue = 'paper' and status = 'open';\n\ncreate table if not exists provider_plugins (\n  id text primary key,\n  enabled boolean not null default false,\n  status text not null,\n  detail text,\n  last_ok_at timestamptz,\n  updated_at timestamptz not null default now()\n);\n\ncreate table if not exists fee_config (\n  id text primary key,\n  payload jsonb not null,\n  updated_at timestamptz not null default now()\n);\n\ncreate table if not exists billing_ledger (\n  id text primary key,\n  kind text not null,\n  status text not null,\n  usd_amount numeric,\n  sol_amount numeric,\n  sol_usd_rate numeric,\n  rate_source text,\n  rate_at timestamptz,\n  reference text unique,\n  signature text,\n  detail text not null,\n  payload jsonb not null default '{}'::jsonb,\n  created_at timestamptz not null default now()\n);\n\ninsert into fee_config (id, payload)\nvalues (\n  'desk',\n  '{\"planName\":\"Observe\",\"monthlyUsd\":0,\"tradingFeeBps\":0,\"automationFeeUsd\":0,\"treasury\":null,\"note\":\"Platform fees are separate from Jupiter, network, and provider fees. Collateral is never debited for platform fees.\"}'::jsonb\n)\non conflict (id) do nothing;\n\ninsert into provider_plugins (id, enabled, status, detail)\nvalues\n  ('jupiter', true, 'unknown', 'Primary execution venue. No user API key.'),\n  ('solana-rpc', true, 'unknown', 'Mainnet confirmation only. Devnet is rejected.'),\n  ('coingecko', false, 'disabled', 'Optional. Off until you enable it.'),\n  ('gemini', false, 'blocked', 'Credential vault is blocked. No KMS is configured, so keys are not stored.')\non conflict (id) do nothing;\n";
+var _0004_execution_controls_default = "-- Execution controls. Does not restore paper trading and does not store keys.\n\ninsert into signer_authorizations (id, status, reason)\nvalues (\n  'desk',\n  'BLOCKED',\n  'No KMS, HSM, or MPC signer is configured. Public watch only. Signing stays blocked.'\n)\non conflict (id) do update set status = 'BLOCKED', reason = excluded.reason, updated_at = now();\n\ncreate table if not exists reconciliation_runs (\n  id text primary key,\n  matched integer not null,\n  closed_local integer not null,\n  remote_only integer not null,\n  detail text not null,\n  created_at timestamptz not null default now()\n);\n";
 /**
 * Migration bookkeeping shared by the two appliers — `scripts/migrate.mjs`
 * (deploy, `readdir`) and `src/lib/db.ts` (PGLite preview, `import.meta.glob`).
@@ -121,7 +122,8 @@ async function createPgliteSql() {
 	const migrate = async () => {
 		const migrations = /* #__PURE__ */ Object.assign({
 			"/migrations/0002_jupiter_gods.sql": _0002_jupiter_gods_default,
-			"/migrations/0003_mainnet_execution.sql": _0003_mainnet_execution_default
+			"/migrations/0003_mainnet_execution.sql": _0003_mainnet_execution_default,
+			"/migrations/0004_execution_controls.sql": _0004_execution_controls_default
 		});
 		const done = (await pg.query("select name from _migrations")).rows.map((r) => r.name);
 		for (const { name, path } of pendingMigrations(Object.keys(migrations), done)) await pg.transaction(async (tx) => {
@@ -176,6 +178,136 @@ if (typeof window === "undefined" && dbSource === "pglite") globalBoot.__pgBoots
 	console.error("[db] PGLite bootstrap failed:", err);
 	throw err;
 });
+/** Names that must never be present. Values are not read into logs or responses. */
+var FORBIDDEN_KEY_ENV = [
+	"SOLANA_PRIVATE_KEY",
+	"PRIVATE_KEY",
+	"WALLET_SECRET",
+	"SEED_PHRASE",
+	"MNEMONIC"
+];
+var SECRET = /seed|mnemonic|private key/i;
+function assertNoKeyMaterial(env) {
+	for (const name of FORBIDDEN_KEY_ENV) if (env[name]?.trim()) throw new Error(`Refusing the trade path because ${name} is set. Remove it. This process does not accept private keys or seed phrases.`);
+}
+function grantFromPolicy(policy, now = Date.now()) {
+	const expires = policy.authorizationExpiresAt ? Date.parse(policy.authorizationExpiresAt) : NaN;
+	return {
+		status: "BLOCKED",
+		publicKey: null,
+		markets: [
+			"SOL",
+			"ETH",
+			"BTC"
+		].filter((asset) => policy.markets[asset]),
+		maxLeverage: policy.leverageLimit,
+		maxCollateralUsd: policy.maxCollateralPerPositionUsd,
+		expiresAt: Number.isFinite(expires) ? expires : null,
+		reason: now && policy.emergency ? "Kill switch is latched. Delegated signing stays blocked." : "No KMS, HSM, or MPC signer is injected. The allowlist and leverage cap still apply to unsigned Jupiter builds."
+	};
+}
+function assertTradeAuthority(policy, req, now = Date.now()) {
+	const reasons = [];
+	if (policy.emergency) reasons.push("Kill switch is on. New transactions are blocked.");
+	const grant = grantFromPolicy(policy, now);
+	if (!grant.markets.includes(req.asset)) reasons.push(`${req.asset} is outside the market allowlist.`);
+	const autopilotCap = Math.min(grant.maxLeverage, 10);
+	if (req.mode === "autopilot" && req.leverage > autopilotCap + 1e-9) reasons.push(`Autopilot leverage is above the delegated cap of ${autopilotCap}x.`);
+	if (req.leverage > 250 + 1e-9) reasons.push("Leverage is above the Jupiter JLP ceiling of 250x.");
+	if (req.collateralUsd > grant.maxCollateralUsd + 1e-6) reasons.push("Collateral is above the delegated per-position cap.");
+	if (grant.expiresAt != null && req.mode === "autopilot" && now > grant.expiresAt) reasons.push("Delegated authorization has expired.");
+	return reasons;
+}
+/**
+* Vault injection point. There is no default signer.
+* A future KMS client must be passed in by the host. This function never constructs one.
+*/
+function resolveVaultSigner(env) {
+	assertNoKeyMaterial(env);
+	if (env.GODS_KMS_KEY_ID?.trim() || env.GODS_VAULT_KEY?.trim()) return {
+		signer: null,
+		status: "BLOCKED",
+		reason: "A vault key id is set, but no KMS client is linked in this build. Signing stays blocked."
+	};
+	return {
+		signer: null,
+		status: "BLOCKED",
+		reason: "No delegated signer is injected."
+	};
+}
+function classifySimulation(value) {
+	if (!value) return {
+		passed: false,
+		executable: false,
+		status: "BLOCKED",
+		detail: "No simulation result. Nothing was submitted."
+	};
+	if (value.err) return {
+		passed: false,
+		executable: false,
+		status: "SIMULATION_FAILED",
+		detail: `Pre-trade simulation failed: ${typeof value.err === "string" ? value.err : JSON.stringify(value.err)}. Not submitted.`
+	};
+	return {
+		passed: true,
+		executable: false,
+		status: "SIMULATED",
+		detail: "Mainnet simulation returned no program error. The transaction is still unsigned and was not broadcast."
+	};
+}
+function evaluateBreakers(input) {
+	if (input.emergency) return {
+		trip: true,
+		reason: "Kill switch is on."
+	};
+	if (!input.verifiedBook) return {
+		trip: false,
+		reason: null
+	};
+	if (input.allocatedUsd > input.authorizedUsd + 1e-6) return {
+		trip: true,
+		reason: "Open collateral is above authorized trading capital."
+	};
+	if (input.realizedTodayUsd <= -input.dailyLossLimitUsd) return {
+		trip: true,
+		reason: "Daily loss limit reached. Kill switch latched."
+	};
+	const unrealized = input.unrealizedUsd ?? 0;
+	const loss = Math.min(0, input.realizedTodayUsd) + Math.min(0, unrealized);
+	const drawdown = input.authorizedUsd > 0 ? Math.abs(loss) / input.authorizedUsd * 100 : 0;
+	if (loss < 0 && drawdown >= input.maxDrawdownPct) return {
+		trip: true,
+		reason: "Drawdown breaker latched the kill switch."
+	};
+	return {
+		trip: false,
+		reason: null
+	};
+}
+function planReconciliation(localOpenIds, remoteIds) {
+	const remote = new Set(remoteIds);
+	const local = new Set(localOpenIds);
+	const matched = localOpenIds.filter((id) => remote.has(id));
+	const closedLocal = localOpenIds.filter((id) => !remote.has(id));
+	const remoteOnly = remoteIds.filter((id) => !local.has(id));
+	return {
+		matched,
+		closedLocal,
+		remoteOnly,
+		changed: closedLocal.length > 0 || remoteOnly.length > 0
+	};
+}
+function claimIdempotency(existingKeys, key) {
+	if (!key || SECRET.test(key)) return {
+		ok: false,
+		reason: "Idempotency key is missing or unsafe."
+	};
+	if (existingKeys.includes(key)) return {
+		ok: false,
+		reason: "Duplicate order suppressed."
+	};
+	return { ok: true };
+}
 function unrealizedPnl(position, mark) {
 	return (position.side === "long" ? 1 : -1) * ((mark - position.entryPrice) / position.entryPrice) * position.sizeUsd - closeFeeUsd(position.sizeUsd);
 }
@@ -1175,6 +1307,57 @@ async function checkMainnetRpc(endpoint = MAINNET_RPC) {
 		};
 	}
 }
+async function simulateUnsignedTransaction(txBase64, endpoint = MAINNET_RPC) {
+	if (!txBase64 || txBase64.length < 32 || /seed|mnemonic|private/i.test(txBase64)) return {
+		ok: false,
+		detail: "Refusing to simulate that payload.",
+		err: "invalid payload",
+		value: { err: "invalid payload" }
+	};
+	try {
+		const gate = await checkMainnetRpc(endpoint);
+		if (!gate.ok) return {
+			ok: false,
+			detail: gate.detail,
+			err: null,
+			value: null
+		};
+		const value = (await rpc("simulateTransaction", [txBase64, {
+			encoding: "base64",
+			sigVerify: false,
+			replaceRecentBlockhash: true,
+			commitment: "processed"
+		}], endpoint))?.value ?? null;
+		if (!value) return {
+			ok: false,
+			detail: "RPC returned no simulation value.",
+			err: null,
+			value: null
+		};
+		if (value.err) {
+			const err = typeof value.err === "string" ? value.err : JSON.stringify(value.err);
+			return {
+				ok: false,
+				detail: err,
+				err,
+				value
+			};
+		}
+		return {
+			ok: true,
+			detail: "Simulation returned no program error.",
+			err: null,
+			value
+		};
+	} catch (error) {
+		return {
+			ok: false,
+			detail: error instanceof Error ? error.message : "Simulation request failed",
+			err: null,
+			value: null
+		};
+	}
+}
 async function confirmMainnetSignature(signature, endpoint = MAINNET_RPC) {
 	const gate = await checkMainnetRpc(endpoint);
 	if (!gate.ok) throw new Error(gate.detail);
@@ -1225,6 +1408,27 @@ async function checkCoinGecko() {
 			detail: error instanceof Error ? error.message : "CoinGecko failed"
 		};
 	}
+}
+var jupiterVenue = {
+	id: "jupiter-jlp",
+	network: "solana-mainnet-beta",
+	health: () => checkJupiterHealth(),
+	positions: (address) => fetchPositions(address),
+	increase: (input) => requestIncrease(input),
+	decrease: (input) => requestDecrease(input),
+	tpsl: (input) => requestTpsl(input),
+	closeAll: (address) => requestCloseAll(address),
+	async simulate(txBase64) {
+		const raw = await simulateUnsignedTransaction(txBase64);
+		if (!raw.ok && raw.err == null && !raw.value) return classifySimulation(null);
+		return classifySimulation(raw.value);
+	},
+	confirm: (signature) => confirmMainnetSignature(signature)
+};
+function getVenue(env = process.env) {
+	const requested = (env.GODS_VENUE ?? "jupiter-jlp").trim();
+	if (requested !== "jupiter-jlp") throw new Error(`Venue "${requested}" is not installed. Paper, mock, and dry-run venues are refused.`);
+	return jupiterVenue;
 }
 /** Only providers whose public contracts were checked for this build. */
 var PROVIDER_CATALOG = [
@@ -1473,14 +1677,42 @@ function toPosition(row) {
 async function liveBook(sql, policy) {
 	const address = (await sql`select address from wallets where id = 'watch'`)[0]?.address ?? null;
 	let live = [];
+	let verified = false;
 	let source = "No watch address. Authorized capital is not a balance, and there is no live position book.";
 	if (address) {
-		const remote = await fetchPositions(address);
+		const remote = await getVenue().positions(address);
 		if (remote.ok) {
 			live = remote.rows;
+			verified = true;
 			source = remote.detail;
+			const plan = planReconciliation((await sql`select id from positions where venue = 'mainnet' and status = 'open'`).map((row) => row.id), live.map((row) => row.id));
 			await syncPositions(sql, live);
-		} else source = `Jupiter positions unavailable: ${remote.detail}`;
+			if (plan.changed || !g.__jgBootReconcile) {
+				const detail = `Matched ${plan.matched.length}. Local rows absent on Jupiter ${plan.closedLocal.length}. Remote rows adopted ${plan.remoteOnly.length}. Absence is not booked as realized P&L.`;
+				await sql`
+          insert into reconciliation_runs (id, matched, closed_local, remote_only, detail)
+          values (${nid("recon")}, ${plan.matched.length}, ${plan.closedLocal.length}, ${plan.remoteOnly.length}, ${detail})
+        `;
+				await audit(sql, "reconcile", detail);
+				g.__jgBootReconcile = true;
+			}
+		} else {
+			source = `Jupiter positions unavailable: ${remote.detail}`;
+			if (!g.__jgBootReconcile) {
+				await sql`
+          insert into reconciliation_runs (id, matched, closed_local, remote_only, detail)
+          values (${nid("recon")}, 0, 0, 0, ${"Startup reconciliation blocked. Jupiter positions did not verify, so no local book was rewritten."})
+        `;
+				g.__jgBootReconcile = true;
+			}
+		}
+	}
+	if (!address && !g.__jgBootReconcile) {
+		await sql`
+      insert into reconciliation_runs (id, matched, closed_local, remote_only, detail)
+      values (${nid("recon")}, 0, 0, 0, ${"Startup reconciliation has no watch address. No book was invented."})
+    `;
+		g.__jgBootReconcile = true;
 	}
 	const locked = live.reduce((sum, row) => sum + row.collateralUsd, 0);
 	return {
@@ -1489,7 +1721,8 @@ async function liveBook(sql, policy) {
 			positions: live.map(toPosition)
 		},
 		source,
-		live
+		live,
+		verified
 	};
 }
 async function syncPositions(sql, rows) {
@@ -1612,16 +1845,39 @@ async function recordIntent(sql, input) {
 }
 async function runTick(sql, bundle) {
 	const now = Date.now();
-	const policy = await readPolicy(sql);
-	const { book } = await liveBook(sql, policy);
+	let policy = await readPolicy(sql);
+	const { book, live, verified } = await liveBook(sql, policy);
+	const unrealized = verified ? live.reduce((sum, row) => sum + (row.pnlUsd ?? 0), 0) : null;
 	const stats = await contextStats(sql, policy);
+	const breaker = evaluateBreakers({
+		verifiedBook: verified,
+		emergency: policy.emergency,
+		authorizedUsd: policy.maxTradingCapitalUsd,
+		allocatedUsd: book.positions.reduce((sum, row) => sum + row.collateralUsd, 0),
+		unrealizedUsd: unrealized,
+		realizedTodayUsd: stats.realizedTodayUsd,
+		dailyLossLimitUsd: policy.dailyLossLimitUsd,
+		maxDrawdownPct: policy.maxDrawdownPct
+	});
+	if (breaker.trip && breaker.reason && !policy.emergency) {
+		policy = {
+			...policy,
+			engine: "stopped",
+			emergency: true,
+			haltReason: breaker.reason
+		};
+		await writePolicy(sql, policy);
+		await notify(sql, "danger", "Kill switch", breaker.reason);
+		await audit(sql, "kill_switch", breaker.reason);
+	}
 	const candles = {};
 	for (const market of bundle.markets) candles[market.spec.asset] = market.candles;
+	const marks = marksFrom(bundle, now);
 	const plan = planTick({
 		now,
 		policy,
 		candles,
-		marks: marksFrom(bundle, now),
+		marks,
 		book,
 		realizedTodayUsd: stats.realizedTodayUsd,
 		realizedWeekUsd: stats.realizedWeekUsd,
@@ -1653,18 +1909,32 @@ async function runTick(sql, bundle) {
 			continue;
 		}
 		if ((await sql`select id from orders where idempotency_key = ${action.draft.idempotencyKey}`).length) continue;
-		if (!address || !jupiterOn) {
+		let blocked = `${LIVE_BLOCK_LABEL}. Save a public watch address before a quote can be built.`;
+		try {
+			assertNoKeyMaterial(process.env);
+			blocked = `${LIVE_BLOCK_LABEL}. ${resolveVaultSigner(process.env).reason}`;
+		} catch (error) {
+			blocked = error instanceof Error ? error.message : LIVE_BLOCK_LABEL;
+		}
+		const authority = assertTradeAuthority(policy, {
+			asset: action.draft.asset,
+			leverage: action.draft.leverage,
+			collateralUsd: action.draft.collateralUsd,
+			mode: "autopilot"
+		});
+		if (!address || !jupiterOn || authority.length) {
 			await recordIntent(sql, {
 				kind: "live_intent",
 				status: "BLOCKED",
 				key: action.draft.idempotencyKey,
-				detail: `${LIVE_BLOCK_LABEL}. ${address ? "Jupiter is disabled." : "Save a public watch address before a quote can be built."}`,
+				detail: authority[0] ?? blocked,
 				payload: { draft: action.draft }
 			});
-			headline = LIVE_BLOCK_LABEL;
+			headline = authority[0] ?? blocked;
 			continue;
 		}
-		const built = await requestIncrease({
+		const venue = getVenue();
+		const built = await venue.increase({
 			asset: action.draft.asset,
 			side: action.draft.side,
 			collateralUsd: action.draft.collateralUsd,
@@ -1672,23 +1942,17 @@ async function runTick(sql, bundle) {
 			slippageBps: action.draft.slippageBps,
 			walletAddress: address
 		});
-		const status = classifyExecution({
-			riskApproved: true,
-			hasSignedTransaction: built.ok,
-			signature: null,
-			chainConfirmed: false,
-			chainError: false,
-			reconciled: false
-		});
+		const simulation = built.ok ? await venue.simulate(built.serializedTxBase64) : null;
 		await recordIntent(sql, {
 			kind: "jupiter_increase",
-			status: built.ok ? status : "REJECTED",
+			status: built.ok && simulation?.passed ? "BLOCKED" : built.ok ? "SIMULATION_FAILED" : "REJECTED",
 			key: action.draft.idempotencyKey,
-			detail: built.ok ? `${LIVE_BLOCK_LABEL}. Unsigned increase built. Not signed, not submitted, not a position.` : built.message,
+			detail: built.ok ? `${LIVE_BLOCK_LABEL}. ${simulation?.detail ?? "Simulation missing."} Autopilot does not sign.` : built.message,
 			payload: built.ok ? {
 				serializedTxBase64: built.serializedTxBase64,
 				quote: built.quote,
 				positionPubkey: built.positionPubkey,
+				simulation: simulation?.status ?? "BLOCKED",
 				draft: action.draft
 			} : { draft: action.draft }
 		});
@@ -1800,7 +2064,7 @@ async function tick(origin) {
 async function readDesk(sql, bundle) {
 	const policy = await readPolicy(sql);
 	const fee = await readFee(sql);
-	const { source, live } = await liveBook(sql, policy);
+	const { source, live, verified } = await liveBook(sql, policy);
 	const marks = marksFrom(bundle, Date.now());
 	let unrealized = live.length ? 0 : null;
 	const positions = live.map((position) => {
@@ -1885,6 +2149,9 @@ async function readDesk(sql, bundle) {
     from billing_ledger order by created_at desc limit 6
   `;
 	const auth = policy.emergency ? "Emergency stop. New entries and reopens are blocked. Clearing it does not start the engine." : policy.engine === "running" ? `Signals authorized until ${policy.authorizationExpiresAt ? iso(policy.authorizationExpiresAt) : "—"}. Broadcast remains blocked.` : policy.haltReason ? `Stopped. ${policy.haltReason}` : "Stopped. No new risk will be proposed.";
+	const loss = Math.min(0, realized) + (verified && unrealized != null ? Math.min(0, unrealized) : 0);
+	const drawdownPct = verified && policy.maxTradingCapitalUsd > 0 ? Math.abs(loss) / policy.maxTradingCapitalUsd * 100 : null;
+	const accountLabel = !verified ? "Unverified. No watch address, or Jupiter positions did not answer. Nothing below is account equity." : live.length ? "Open Jupiter collateral plus unrealized P&L. Spot balances are not included." : "Jupiter reports no open position. Spot cash was not queried and is not shown.";
 	const feeDue = fee.monthlyUsd + fee.automationFeeUsd;
 	return {
 		generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
@@ -1942,6 +2209,13 @@ async function readDesk(sql, bundle) {
 			unrealizedUsd: unrealized,
 			realizedUsd: realized,
 			reservedUsd: allocated,
+			drawdownPct,
+			account: {
+				verified,
+				equityUsd: verified && live.length ? allocated + (unrealized ?? 0) : null,
+				freeUsd: null,
+				label: accountLabel
+			},
 			source
 		},
 		positions,
@@ -2193,7 +2467,21 @@ async function proposeTrade(input) {
 		tradesToday: stats.tradesToday
 	});
 	if (!decision.ok) throw new Error(decision.reasons.join(" "));
-	const result = await requestIncrease({
+	assertNoKeyMaterial(process.env);
+	const signer = resolveVaultSigner(process.env);
+	const authority = assertTradeAuthority(policy, {
+		...input,
+		mode: "manual"
+	});
+	if (authority.length) throw new Error(authority.join(" "));
+	const minute = Math.floor(Date.now() / 6e4);
+	const idempotencyKey = `manual:${input.asset}:${input.side}:${input.collateralUsd}:${input.leverage}:${minute}`;
+	const claim = claimIdempotency((await sql`
+    select idempotency_key from orders where idempotency_key = ${idempotencyKey}
+  `).map((row) => row.idempotency_key), idempotencyKey);
+	if (!claim.ok) throw new Error(`${claim.reason} Nothing new was sent to Jupiter.`);
+	const venue = getVenue();
+	const result = await venue.increase({
 		asset: input.asset,
 		side: input.side,
 		collateralUsd: input.collateralUsd,
@@ -2201,12 +2489,11 @@ async function proposeTrade(input) {
 		slippageBps: policy.maxSlippageBps,
 		walletAddress: wallet[0].address
 	});
-	const orderId = nid("proposal");
 	if (!result.ok) {
 		await recordIntent(sql, {
 			kind: "jupiter_increase",
 			status: "REJECTED",
-			key: orderId,
+			key: idempotencyKey,
 			detail: result.message,
 			payload: {
 				asset: input.asset,
@@ -2221,27 +2508,42 @@ async function proposeTrade(input) {
 		await recordIntent(sql, {
 			kind: "jupiter_increase",
 			status: "REJECTED",
-			key: `${orderId}:stale`,
+			key: `${idempotencyKey}:stale`,
 			detail: "Quote price moved more than 3% from the fresh mark. Build was discarded. Not submitted.",
 			payload: { quote: result.quote }
 		});
 		throw new Error("Quote moved more than 3% from the mark. Nothing was submitted.");
 	}
+	const simulation = await venue.simulate(result.serializedTxBase64);
+	if (!simulation.passed || simulation.executable) {
+		await recordIntent(sql, {
+			kind: "jupiter_increase",
+			status: simulation.status,
+			key: idempotencyKey,
+			detail: simulation.detail,
+			payload: {
+				quote: result.quote,
+				simulation: simulation.status
+			}
+		});
+		throw new Error(simulation.detail);
+	}
 	await recordIntent(sql, {
 		kind: "jupiter_increase",
 		status: "AWAITING_SIGNATURE",
-		key: orderId,
-		detail: "Unsigned Jupiter increase. Not signed. Not submitted. Not a position.",
+		key: idempotencyKey,
+		detail: `${simulation.detail} ${signer.reason}`,
 		payload: {
 			serializedTxBase64: result.serializedTxBase64,
 			quote: result.quote,
 			positionPubkey: result.positionPubkey,
 			txMetadata: result.txMetadata,
+			simulation: simulation.status,
 			asset: input.asset,
 			side: input.side
 		}
 	});
-	await audit(sql, "proposal", `Unsigned ${input.side} ${input.asset} transaction stored. No signature.`);
+	await audit(sql, "proposal", `Unsigned ${input.side} ${input.asset} passed simulation. No signature. Not broadcast.`);
 	return loadDesk();
 }
 async function requestProtect(input) {
@@ -2249,7 +2551,7 @@ async function requestProtect(input) {
 	const sql = await getSql();
 	const wallet = await sql`select address from wallets where id = 'watch'`;
 	if (!wallet[0]) throw new Error("A public watch address is required.");
-	const built = await requestTpsl({
+	const built = await getVenue().tpsl({
 		walletAddress: wallet[0].address,
 		positionPubkey: input.positionPubkey,
 		triggerPriceUsd: input.triggerPriceUsd,
@@ -2283,10 +2585,11 @@ async function requestProtect(input) {
 async function closeLivePosition(positionPubkey) {
 	hitLimit();
 	const sql = await getSql();
-	const built = await requestDecrease({
+	const policy = await readPolicy(sql);
+	const built = await getVenue().decrease({
 		positionPubkey,
 		entirePosition: true,
-		slippageBps: (await readPolicy(sql)).maxSlippageBps
+		slippageBps: policy.maxSlippageBps
 	});
 	const id = nid("close");
 	if (!built.ok) {
@@ -2318,7 +2621,7 @@ async function closeAllLive() {
 	const sql = await getSql();
 	const wallet = await sql`select address from wallets where id = 'watch'`;
 	if (!wallet[0]) throw new Error("Save a public watch address first. Nothing was closed.");
-	const built = await requestCloseAll(wallet[0].address);
+	const built = await getVenue().closeAll(wallet[0].address);
 	const id = nid("closeall");
 	if (!built.ok) {
 		await recordIntent(sql, {
@@ -2351,7 +2654,7 @@ async function submitSignature(input) {
 	const order = (await sql`select * from orders where id = ${input.orderId}`)[0];
 	if (!order) throw new Error("Unknown order.");
 	const payload = asObject(order.payload);
-	const receipt = await confirmMainnetSignature(signature);
+	const receipt = await getVenue().confirm(signature);
 	g.__jgRpc = "up";
 	if (!receipt.found) {
 		await sql`update orders set status = 'SUBMITTED', payload = ${JSON.stringify({
@@ -2372,7 +2675,7 @@ async function submitSignature(input) {
 		throw new Error(`Mainnet transaction failed: ${receipt.err}`);
 	}
 	const wallet = await sql`select address from wallets where id = 'watch'`;
-	const remote = wallet[0] ? await fetchPositions(wallet[0].address) : {
+	const remote = wallet[0] ? await getVenue().positions(wallet[0].address) : {
 		ok: false,
 		detail: "No wallet.",
 		rows: []
@@ -2558,7 +2861,7 @@ async function verifyFeePayment(input) {
 	const payload = asObject(row.payload);
 	const treasury = typeof payload.treasury === "string" ? payload.treasury : "";
 	const need = num(payload.lamports);
-	const receipt = await confirmMainnetSignature(signature);
+	const receipt = await getVenue().confirm(signature);
 	g.__jgRpc = "up";
 	if (!receipt.found || receipt.err) {
 		await sql`update billing_ledger set status = 'UNCONFIRMED', signature = ${signature}, detail = 'Signature was not a successful mainnet transaction.' where id = ${String(row.id)}`;

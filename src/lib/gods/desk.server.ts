@@ -810,12 +810,35 @@ async function readDesk(sql: Sql, bundle: Bundle): Promise<DeskView> {
   const loss = Math.min(0, realized) + (verified && unrealized != null ? Math.min(0, unrealized) : 0);
   const drawdownPct =
     verified && policy.maxTradingCapitalUsd > 0 ? (Math.abs(loss) / policy.maxTradingCapitalUsd) * 100 : null;
-  const accountLabel = !verified
-    ? "Unverified. No watch address, or Jupiter positions did not answer. Nothing below is account equity."
-    : live.length
-      ? "Open Jupiter collateral plus unrealized P&L. Spot balances are not included."
-      : "Jupiter reports no open position. Spot cash was not queried and is not shown.";
+  const accountLabel = !address
+    ? "No watch address yet. Save a public address to read the Jupiter book. This is not an account error."
+    : !verified
+      ? "Jupiter positions did not answer. Equity is hidden until that read succeeds."
+      : live.length
+        ? "Open Jupiter collateral plus unrealized P&L. Spot balances are not included."
+        : "Jupiter reports no open position. Spot cash was not queried and is not shown.";
   const feeDue = fee.monthlyUsd + fee.automationFeeUsd;
+  if (g.__jgRpc !== "up" && g.__jgRpc !== "down") {
+    const rpc = await Promise.race([
+      checkMainnetRpc(),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 4_000)),
+    ]);
+    if (rpc?.ok) g.__jgRpc = "up";
+    else if (rpc && /genesis/i.test(rpc.detail)) g.__jgRpc = "down";
+  }
+  const rpcRow = plugins.find((row) => row.id === "solana-rpc");
+  if (rpcRow && g.__jgRpc === "up" && rpcRow.status !== "verified") {
+    rpcRow.status = "verified";
+    rpcRow.detail = "Genesis matches mainnet-beta.";
+    await sql`
+      update provider_plugins
+      set status = 'verified', detail = ${rpcRow.detail}, last_ok_at = now(), updated_at = now()
+      where id = 'solana-rpc'
+    `;
+  }
+  if (rpcRow && g.__jgRpc === "down") {
+    rpcRow.status = "down";
+  }
   return {
     generatedAt: new Date().toISOString(),
     mode: "mainnet",
@@ -955,9 +978,12 @@ async function readDesk(sql: Sql, bundle: Bundle): Promise<DeskView> {
 export async function loadDesk(): Promise<DeskView> {
   ensureWorker();
   try {
-    await tick("request");
+    await Promise.race([
+      tick("request"),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("tick slow")), 12_000)),
+    ]);
   } catch {
-    /* last durable state still renders */
+    /* A slow or failed tick must not leave the screen stuck on "Reading". */
   }
   const sql = await getSql();
   await ensureDefaults(sql);
