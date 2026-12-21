@@ -19,6 +19,12 @@ Repository: [SolanaRemix/perps](https://github.com/SolanaRemix/perps) `main`. Th
 | Provider plugins | IMPLEMENTED | `providers.ts`, `desk.server.ts` | Connection tests call the real endpoints when the user presses Test | Gemini cannot be verified | Credential vault BLOCKED without KMS. |
 | SOL billing | IMPLEMENTED | `desk.server.ts`, `billing_ledger` | Confirmation path rejects unconfirmed signatures | Default fee is $0. No treasury is configured, so paid activation is BLOCKED | Need a treasury address and a real transfer to mark PAID. |
 | CI | TESTED | `scripts/grok-pwa-shared.mjs`, `scripts/migration-plan.test.mjs` | PWA + migration suites 56/56 after the fix | Share-card tests no longer read this app's `public/og.jpg` when `cwd` is omitted. Auth schema assertion allows app SQL. | GitHub Actions re-run is still required after push. |
-| Live signing and production gates | BLOCKED | `signer_authorizations` | — | — | No KMS/HSM, no user-authorized delegate, no funded mainnet test. |
+| Execution venue | INTEGRATED | `venue.ts`, `jupiter.server.ts` | `production.test.ts` refuses paper, mock, and dry-run venue names | The only adapter calls Jupiter Perps and mainnet RPC | Not a fill. |
+| Pre-trade simulation | IMPLEMENTED | `simulateUnsignedTransaction`, `classifySimulation` | Fixture: program error is `SIMULATION_FAILED` and is not `EXECUTED` | A clean simulation is still unsigned | RPC must answer at request time or the proposal is BLOCKED. |
+| Idempotent orders | IMPLEMENTED | `claimIdempotency`, `proposeTrade` | Duplicate key test | Same manual ticket inside one minute is refused | Does not retry a rejected key forever. |
+| Startup reconciliation | IMPLEMENTED | `planReconciliation`, `reconciliation_runs` | Local-only / remote-only plan test | Absent local rows are closed without realized P&L | Requires a verified Jupiter position response. |
+| Margin and drawdown breakers | TESTED | `evaluateBreakers` | Unverified book does not trip; verified margin and drawdown do | Latches the existing kill switch | No trip when Jupiter positions are down. |
+| Kill switch | INTEGRATED | Home and Auto, `policy.emergency` | Emergency test plus authority rejection | Stops new risk. Clearing it does not arm the engine | Does not move collateral by itself. |
+| Delegated signer / KMS | BLOCKED | `resolveVaultSigner`, `signer_authorizations` | Vault key id still returns `signer: null` | Private-key env names are refused | No KMS client is linked. Live execution stays BLOCKED. |
 
 Production-ready is not claimed. A constructed transaction is not an executed trade.

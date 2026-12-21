@@ -245,7 +245,9 @@ export function DeskApp() {
           <p className="text-sm text-muted">Reading Jupiter mainnet. No simulated book is shown as an account.</p>
         ) : (
           <>
-            {tab === "home" ? <Home desk={desk} onTrade={() => setTab("trade")} /> : null}
+            {tab === "home" ? (
+              <Home desk={desk} onTrade={() => setTab("trade")} onKill={() => void run(() => tripEmergency())} />
+            ) : null}
             {tab === "trade" ? (
               <Trade
                 desk={desk}
@@ -387,7 +389,7 @@ function NavButton({
   );
 }
 
-function Home({ desk, onTrade }: { desk: DeskView; onTrade: () => void }) {
+function Home({ desk, onTrade, onKill }: { desk: DeskView; onTrade: () => void; onKill: () => void }) {
   const sol = desk.markets.find((row) => row.asset === "SOL");
   const chart = (desk.series.SOL ?? []).map((point) => ({ t: point.t, c: point.c }));
   return (
@@ -412,7 +414,13 @@ function Home({ desk, onTrade }: { desk: DeskView; onTrade: () => void }) {
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Authorized capital" value={money(desk.capital.authorizedUsd)} detail="Hard limit. Not wallet equity." />
-        <Stat label="Available" value={money(desk.capital.availableUsd)} detail="Remaining inside that limit." />
+        <Stat
+          label="Account equity"
+          value={desk.capital.account.verified && desk.capital.account.equityUsd != null ? money(desk.capital.account.equityUsd) : "Unverified"}
+          detail={desk.capital.account.label}
+        />
+        <Stat label="Authorized remainder" value={money(desk.capital.availableUsd)} detail="Inside your cap. Not free wallet cash." />
+        <Stat label="Free cash" value="Not read" detail="Spot balances are not queried and are not shown as cash." />
         <Stat label="Locked margin" value={money(desk.capital.allocatedUsd)} detail="Open Jupiter collateral only." />
         <Stat
           label="Unrealized"
@@ -426,16 +434,21 @@ function Home({ desk, onTrade }: { desk: DeskView; onTrade: () => void }) {
           detail="Reconciled closes only."
           className={tone(desk.capital.realizedUsd)}
         />
-        <Stat label="Drawdown" value="—" detail={`Cap ${desk.policy.maxDrawdownPct}%. No verified equity curve.`} />
+        <Stat
+          label="Drawdown"
+          value={desk.capital.drawdownPct == null ? "Unverified" : `${desk.capital.drawdownPct.toFixed(2)}%`}
+          detail={`Cap ${desk.policy.maxDrawdownPct}%. From reconciled loss only.`}
+        />
         <Stat
           label="Engine"
-          value={desk.policy.emergency ? "Emergency" : desk.policy.engine === "running" ? "Armed" : "Stopped"}
+          value={desk.policy.emergency ? "Kill switch" : desk.policy.engine === "running" ? "Armed" : "Stopped"}
           detail={desk.worker.lastNote ?? "Worker note unavailable."}
         />
+        <Stat label="Authorization" value={desk.custody.delegatedSigner} detail={desk.authorization} />
         <Stat
           label="Live execution"
           value={desk.liveExecution}
-          detail={desk.custody.delegatedSigner === "BLOCKED" ? "No delegated signer." : desk.authorization}
+          detail="A passing simulation is still not a fill."
         />
       </div>
       <Panel title="SOL reference" hint={sol?.agreement === "agree" ? "Sources agree" : "Not dual-confirmed"}>
@@ -457,10 +470,13 @@ function Home({ desk, onTrade }: { desk: DeskView; onTrade: () => void }) {
             </AreaChart>
           </ResponsiveContainer>
         </div>
-        <div className="mt-3 flex items-center justify-between gap-3">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-subtle">Pool long {money(sol?.longLiquidityUsd)} · short {money(sol?.shortLiquidityUsd)}</p>
           <button type="button" className={primaryBtn} onClick={onTrade}>
             Open ticket
+          </button>
+          <button type="button" className={dangerBtn} onClick={onKill}>
+            Kill switch
           </button>
         </div>
       </Panel>
@@ -532,7 +548,7 @@ function Trade(props: {
     <>
       <Panel title="Trade ticket" hint="Unsigned until you sign elsewhere">
         <p className="mb-3 text-sm text-muted">
-          Risk runs before Jupiter is asked for a transaction. A built transaction is not a fill. Broadcast stays blocked until a signature is confirmed and the position book matches.
+          Risk runs before Jupiter is asked for a transaction. Mainnet simulation runs before the unsigned transaction is stored. A passing simulation is not a fill. Broadcast stays blocked until a signature is confirmed and the position book matches.
         </p>
         <div className="mb-3 grid grid-cols-3 gap-2">
           {(["SOL", "ETH", "BTC"] as const).map((id) => (

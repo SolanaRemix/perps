@@ -1,4 +1,12 @@
 import { getSql, type Sql } from "@/lib/db";
+import {
+  assertNoKeyMaterial,
+  assertTradeAuthority,
+  claimIdempotency,
+  evaluateBreakers,
+  planReconciliation,
+  resolveVaultSigner,
+} from "./authority.ts";
 import { planManual, planTick, runBacktest } from "./engine.ts";
 import { CUSTODY_DISCLOSURE, LIVE_BLOCK_LABEL, assertSolanaSignature, classifyExecution, usdFromProvider } from "./execution.ts";
 import {
@@ -6,18 +14,13 @@ import {
   checkCoinGecko,
   checkJupiterHealth,
   checkMainnetRpc,
-  confirmMainnetSignature,
-  fetchPositions,
   fetchTrades,
   loadBundle,
   relaySignedTransaction,
-  requestCloseAll,
-  requestDecrease,
-  requestIncrease,
-  requestTpsl,
   type Bundle,
   type LivePosition,
 } from "./jupiter.server.ts";
+import { getVenue } from "./venue.ts";
 import { ASSETS, LEVERAGE_SOURCE, STRATEGY_VERSION, type Asset, type StrategyId } from "./markets.ts";
 import { liquidationDistance } from "./risk.ts";
 import { PROVIDER_CATALOG, providerSpec } from "./providers.ts";
@@ -44,6 +47,7 @@ const g = globalThis as typeof globalThis & {
   __jgLast?: string;
   __jgNote?: string;
   __jgRpc?: "up" | "down" | "unknown";
+  __jgBootReconcile?: boolean;
 };
 
 type FeeConfig = {
@@ -277,20 +281,50 @@ function toPosition(row: LivePosition): Position {
   };
 }
 
-async function liveBook(sql: Sql, policy: Policy): Promise<{ book: BookState; source: string; live: LivePosition[] }> {
+async function liveBook(sql: Sql, policy: Policy): Promise<{ book: BookState; source: string; live: LivePosition[]; verified: boolean }> {
   const wallet = await sql<{ address: string }>`select address from wallets where id = 'watch'`;
   const address = wallet[0]?.address ?? null;
   let live: LivePosition[] = [];
+  let verified = false;
   let source = "No watch address. Authorized capital is not a balance, and there is no live position book.";
   if (address) {
-    const remote = await fetchPositions(address);
+    const remote = await getVenue().positions(address);
     if (remote.ok) {
       live = remote.rows;
+      verified = true;
       source = remote.detail;
+      const before = await sql<{ id: string }>`select id from positions where venue = 'mainnet' and status = 'open'`;
+      const plan = planReconciliation(
+        before.map((row) => row.id),
+        live.map((row) => row.id),
+      );
       await syncPositions(sql, live);
+      if (plan.changed || !g.__jgBootReconcile) {
+        const detail = `Matched ${plan.matched.length}. Local rows absent on Jupiter ${plan.closedLocal.length}. Remote rows adopted ${plan.remoteOnly.length}. Absence is not booked as realized P&L.`;
+        await sql`
+          insert into reconciliation_runs (id, matched, closed_local, remote_only, detail)
+          values (${nid("recon")}, ${plan.matched.length}, ${plan.closedLocal.length}, ${plan.remoteOnly.length}, ${detail})
+        `;
+        await audit(sql, "reconcile", detail);
+        g.__jgBootReconcile = true;
+      }
     } else {
       source = `Jupiter positions unavailable: ${remote.detail}`;
+      if (!g.__jgBootReconcile) {
+        await sql`
+          insert into reconciliation_runs (id, matched, closed_local, remote_only, detail)
+          values (${nid("recon")}, 0, 0, 0, ${"Startup reconciliation blocked. Jupiter positions did not verify, so no local book was rewritten."})
+        `;
+        g.__jgBootReconcile = true;
+      }
     }
+  }
+  if (!address && !g.__jgBootReconcile) {
+    await sql`
+      insert into reconciliation_runs (id, matched, closed_local, remote_only, detail)
+      values (${nid("recon")}, 0, 0, 0, ${"Startup reconciliation has no watch address. No book was invented."})
+    `;
+    g.__jgBootReconcile = true;
   }
   const locked = live.reduce((sum, row) => sum + row.collateralUsd, 0);
   return {
@@ -300,6 +334,7 @@ async function liveBook(sql: Sql, policy: Policy): Promise<{ book: BookState; so
     },
     source,
     live,
+    verified,
   };
 }
 
@@ -453,9 +488,26 @@ async function recordIntent(
 
 async function runTick(sql: Sql, bundle: Bundle): Promise<string | null> {
   const now = Date.now();
-  const policy = await readPolicy(sql);
-  const { book } = await liveBook(sql, policy);
+  let policy = await readPolicy(sql);
+  const { book, live, verified } = await liveBook(sql, policy);
+  const unrealized = verified ? live.reduce((sum, row) => sum + (row.pnlUsd ?? 0), 0) : null;
   const stats = await contextStats(sql, policy);
+  const breaker = evaluateBreakers({
+    verifiedBook: verified,
+    emergency: policy.emergency,
+    authorizedUsd: policy.maxTradingCapitalUsd,
+    allocatedUsd: book.positions.reduce((sum, row) => sum + row.collateralUsd, 0),
+    unrealizedUsd: unrealized,
+    realizedTodayUsd: stats.realizedTodayUsd,
+    dailyLossLimitUsd: policy.dailyLossLimitUsd,
+    maxDrawdownPct: policy.maxDrawdownPct,
+  });
+  if (breaker.trip && breaker.reason && !policy.emergency) {
+    policy = { ...policy, engine: "stopped", emergency: true, haltReason: breaker.reason };
+    await writePolicy(sql, policy);
+    await notify(sql, "danger", "Kill switch", breaker.reason);
+    await audit(sql, "kill_switch", breaker.reason);
+  }
   const candles: Partial<Record<Asset, Candle[]>> = {};
   for (const market of bundle.markets) candles[market.spec.asset] = market.candles;
   const marks = marksFrom(bundle, now);
@@ -495,18 +547,33 @@ async function runTick(sql: Sql, bundle: Bundle): Promise<string | null> {
     }
     const dup = await sql<{ id: string }>`select id from orders where idempotency_key = ${action.draft.idempotencyKey}`;
     if (dup.length) continue;
-    if (!address || !jupiterOn) {
+    let blocked = `${LIVE_BLOCK_LABEL}. Save a public watch address before a quote can be built.`;
+    try {
+      assertNoKeyMaterial(process.env);
+      const signer = resolveVaultSigner(process.env);
+      blocked = `${LIVE_BLOCK_LABEL}. ${signer.reason}`;
+    } catch (error) {
+      blocked = error instanceof Error ? error.message : LIVE_BLOCK_LABEL;
+    }
+    const authority = assertTradeAuthority(policy, {
+      asset: action.draft.asset,
+      leverage: action.draft.leverage,
+      collateralUsd: action.draft.collateralUsd,
+      mode: "autopilot",
+    });
+    if (!address || !jupiterOn || authority.length) {
       await recordIntent(sql, {
         kind: "live_intent",
         status: "BLOCKED",
         key: action.draft.idempotencyKey,
-        detail: `${LIVE_BLOCK_LABEL}. ${address ? "Jupiter is disabled." : "Save a public watch address before a quote can be built."}`,
+        detail: authority[0] ?? blocked,
         payload: { draft: action.draft },
       });
-      headline = LIVE_BLOCK_LABEL;
+      headline = authority[0] ?? blocked;
       continue;
     }
-    const built = await requestIncrease({
+    const venue = getVenue();
+    const built = await venue.increase({
       asset: action.draft.asset,
       side: action.draft.side,
       collateralUsd: action.draft.collateralUsd,
@@ -514,26 +581,20 @@ async function runTick(sql: Sql, bundle: Bundle): Promise<string | null> {
       slippageBps: action.draft.slippageBps,
       walletAddress: address,
     });
-    const status = classifyExecution({
-      riskApproved: true,
-      hasSignedTransaction: built.ok,
-      signature: null,
-      chainConfirmed: false,
-      chainError: false,
-      reconciled: false,
-    });
+    const simulation = built.ok ? await venue.simulate(built.serializedTxBase64) : null;
     await recordIntent(sql, {
       kind: "jupiter_increase",
-      status: built.ok ? status : "REJECTED",
+      status: built.ok && simulation?.passed ? "BLOCKED" : built.ok ? "SIMULATION_FAILED" : "REJECTED",
       key: action.draft.idempotencyKey,
       detail: built.ok
-        ? `${LIVE_BLOCK_LABEL}. Unsigned increase built. Not signed, not submitted, not a position.`
+        ? `${LIVE_BLOCK_LABEL}. ${simulation?.detail ?? "Simulation missing."} Autopilot does not sign.`
         : built.message,
       payload: built.ok
         ? {
             serializedTxBase64: built.serializedTxBase64,
             quote: built.quote,
             positionPubkey: built.positionPubkey,
+            simulation: simulation?.status ?? "BLOCKED",
             draft: action.draft,
           }
         : { draft: action.draft },
@@ -656,7 +717,7 @@ export async function tick(origin: string): Promise<void> {
 async function readDesk(sql: Sql, bundle: Bundle): Promise<DeskView> {
   const policy = await readPolicy(sql);
   const fee = await readFee(sql);
-  const { source, live } = await liveBook(sql, policy);
+  const { source, live, verified } = await liveBook(sql, policy);
   const marks = marksFrom(bundle, Date.now());
   let unrealized: number | null = live.length ? 0 : null;
   const positions = live.map((position) => {
@@ -746,6 +807,14 @@ async function readDesk(sql: Sql, bundle: Bundle): Promise<DeskView> {
       : policy.haltReason
         ? `Stopped. ${policy.haltReason}`
         : "Stopped. No new risk will be proposed.";
+  const loss = Math.min(0, realized) + (verified && unrealized != null ? Math.min(0, unrealized) : 0);
+  const drawdownPct =
+    verified && policy.maxTradingCapitalUsd > 0 ? (Math.abs(loss) / policy.maxTradingCapitalUsd) * 100 : null;
+  const accountLabel = !verified
+    ? "Unverified. No watch address, or Jupiter positions did not answer. Nothing below is account equity."
+    : live.length
+      ? "Open Jupiter collateral plus unrealized P&L. Spot balances are not included."
+      : "Jupiter reports no open position. Spot cash was not queried and is not shown.";
   const feeDue = fee.monthlyUsd + fee.automationFeeUsd;
   return {
     generatedAt: new Date().toISOString(),
@@ -803,6 +872,13 @@ async function readDesk(sql: Sql, bundle: Bundle): Promise<DeskView> {
       unrealizedUsd: unrealized,
       realizedUsd: realized,
       reservedUsd: allocated,
+      drawdownPct,
+      account: {
+        verified,
+        equityUsd: verified && live.length ? allocated + (unrealized ?? 0) : null,
+        freeUsd: null,
+        label: accountLabel,
+      },
       source,
     },
     positions,
@@ -1104,7 +1180,22 @@ export async function proposeTrade(input: {
     tradesToday: stats.tradesToday,
   });
   if (!decision.ok) throw new Error(decision.reasons.join(" "));
-  const result = await requestIncrease({
+  assertNoKeyMaterial(process.env);
+  const signer = resolveVaultSigner(process.env);
+  const authority = assertTradeAuthority(policy, { ...input, mode: "manual" });
+  if (authority.length) throw new Error(authority.join(" "));
+  const minute = Math.floor(Date.now() / 60_000);
+  const idempotencyKey = `manual:${input.asset}:${input.side}:${input.collateralUsd}:${input.leverage}:${minute}`;
+  const prior = await sql<{ idempotency_key: string }>`
+    select idempotency_key from orders where idempotency_key = ${idempotencyKey}
+  `;
+  const claim = claimIdempotency(
+    prior.map((row) => row.idempotency_key),
+    idempotencyKey,
+  );
+  if (!claim.ok) throw new Error(`${claim.reason} Nothing new was sent to Jupiter.`);
+  const venue = getVenue();
+  const result = await venue.increase({
     asset: input.asset,
     side: input.side,
     collateralUsd: input.collateralUsd,
@@ -1112,12 +1203,11 @@ export async function proposeTrade(input: {
     slippageBps: policy.maxSlippageBps,
     walletAddress: wallet[0].address,
   });
-  const orderId = nid("proposal");
   if (!result.ok) {
     await recordIntent(sql, {
       kind: "jupiter_increase",
       status: "REJECTED",
-      key: orderId,
+      key: idempotencyKey,
       detail: result.message,
       payload: { asset: input.asset, side: input.side },
     });
@@ -1129,27 +1219,39 @@ export async function proposeTrade(input: {
     await recordIntent(sql, {
       kind: "jupiter_increase",
       status: "REJECTED",
-      key: `${orderId}:stale`,
+      key: `${idempotencyKey}:stale`,
       detail: "Quote price moved more than 3% from the fresh mark. Build was discarded. Not submitted.",
       payload: { quote: result.quote },
     });
     throw new Error("Quote moved more than 3% from the mark. Nothing was submitted.");
   }
+  const simulation = await venue.simulate(result.serializedTxBase64);
+  if (!simulation.passed || simulation.executable) {
+    await recordIntent(sql, {
+      kind: "jupiter_increase",
+      status: simulation.status,
+      key: idempotencyKey,
+      detail: simulation.detail,
+      payload: { quote: result.quote, simulation: simulation.status },
+    });
+    throw new Error(simulation.detail);
+  }
   await recordIntent(sql, {
     kind: "jupiter_increase",
     status: "AWAITING_SIGNATURE",
-    key: orderId,
-    detail: "Unsigned Jupiter increase. Not signed. Not submitted. Not a position.",
+    key: idempotencyKey,
+    detail: `${simulation.detail} ${signer.reason}`,
     payload: {
       serializedTxBase64: result.serializedTxBase64,
       quote: result.quote,
       positionPubkey: result.positionPubkey,
       txMetadata: result.txMetadata,
+      simulation: simulation.status,
       asset: input.asset,
       side: input.side,
     },
   });
-  await audit(sql, "proposal", `Unsigned ${input.side} ${input.asset} transaction stored. No signature.`);
+  await audit(sql, "proposal", `Unsigned ${input.side} ${input.asset} passed simulation. No signature. Not broadcast.`);
   return loadDesk();
 }
 
@@ -1162,7 +1264,7 @@ export async function requestProtect(input: {
   const sql = await getSql();
   const wallet = await sql<{ address: string }>`select address from wallets where id = 'watch'`;
   if (!wallet[0]) throw new Error("A public watch address is required.");
-  const built = await requestTpsl({
+  const built = await getVenue().tpsl({
     walletAddress: wallet[0].address,
     positionPubkey: input.positionPubkey,
     triggerPriceUsd: input.triggerPriceUsd,
@@ -1192,7 +1294,7 @@ export async function closeLivePosition(positionPubkey: string): Promise<DeskVie
   hitLimit();
   const sql = await getSql();
   const policy = await readPolicy(sql);
-  const built = await requestDecrease({
+  const built = await getVenue().decrease({
     positionPubkey,
     entirePosition: true,
     slippageBps: policy.maxSlippageBps,
@@ -1228,7 +1330,7 @@ export async function closeAllLive(): Promise<DeskView> {
   const sql = await getSql();
   const wallet = await sql<{ address: string }>`select address from wallets where id = 'watch'`;
   if (!wallet[0]) throw new Error("Save a public watch address first. Nothing was closed.");
-  const built = await requestCloseAll(wallet[0].address);
+  const built = await getVenue().closeAll(wallet[0].address);
   const id = nid("closeall");
   if (!built.ok) {
     await recordIntent(sql, { kind: "jupiter_close_all", status: "REJECTED", key: id, detail: built.message, payload: {} });
@@ -1255,7 +1357,7 @@ export async function submitSignature(input: { orderId: string; signature: strin
   const order = rows[0];
   if (!order) throw new Error("Unknown order.");
   const payload = asObject(order.payload);
-  const receipt = await confirmMainnetSignature(signature);
+  const receipt = await getVenue().confirm(signature);
   g.__jgRpc = "up";
   if (!receipt.found) {
     await sql`update orders set status = 'SUBMITTED', payload = ${JSON.stringify({ ...payload, signature, detail: "Submitted. Not confirmed on mainnet yet." })}::jsonb where id = ${input.orderId}`;
@@ -1268,7 +1370,7 @@ export async function submitSignature(input: { orderId: string; signature: strin
     throw new Error(`Mainnet transaction failed: ${receipt.err}`);
   }
   const wallet = await sql<{ address: string }>`select address from wallets where id = 'watch'`;
-  const remote = wallet[0] ? await fetchPositions(wallet[0].address) : { ok: false, detail: "No wallet.", rows: [] };
+  const remote = wallet[0] ? await getVenue().positions(wallet[0].address) : { ok: false, detail: "No wallet.", rows: [] };
   const expected = typeof payload.positionPubkey === "string" ? payload.positionPubkey : "";
   const kind = String(order.kind);
   const isClose = kind.includes("decrease") || kind.includes("close");
@@ -1463,7 +1565,7 @@ export async function verifyFeePayment(input: { reference: string; signature: st
   const payload = asObject(row.payload);
   const treasury = typeof payload.treasury === "string" ? payload.treasury : "";
   const need = num(payload.lamports);
-  const receipt = await confirmMainnetSignature(signature);
+  const receipt = await getVenue().confirm(signature);
   g.__jgRpc = "up";
   if (!receipt.found || receipt.err) {
     await sql`update billing_ledger set status = 'UNCONFIRMED', signature = ${signature}, detail = 'Signature was not a successful mainnet transaction.' where id = ${String(row.id)}`;

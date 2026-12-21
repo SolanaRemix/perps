@@ -20,3 +20,18 @@ Checked in this workspace. Anything not listed here is not claimed.
 16. The trade ticket calls `reviewEntry` before enabling "Build unsigned tx". Disabled state is a preview. The server still rejects. No paper fill path was added.
 17. Authentication stays off because `.grok/app-env.json` is pinned and the desk has no per-user rows. Live execution remains BLOCKED, so public real-money trading is not enabled.
 
+## Production control pass
+
+Checked after the venue adapter. Not a claim that a mainnet order was filled.
+
+18. `src/lib/gods/engine.test.ts` and `src/lib/gods/production.test.ts` together: 20 passed, 0 failed.
+19. `npx tsc --noEmit` passed.
+20. `getVenue({ GODS_VENUE: "paper" })`, `"mock"`, and `"dry-run"` throw. The installed adapter id is `jupiter-jlp`. There is no paper method.
+21. `resolveVaultSigner` returns `signer: null` and `BLOCKED`, including when `GODS_KMS_KEY_ID` is set. `assertNoKeyMaterial` throws if `SOLANA_PRIVATE_KEY` or `SEED_PHRASE` is set. The value is not logged.
+22. `classifySimulation({ err: null })` is `SIMULATED` with `executable: false`. A recorded `{ InstructionError: [0, { Custom: 1 }] }` fixture is `SIMULATION_FAILED`. Neither status is EXECUTED.
+23. `evaluateBreakers` does not trip when the Jupiter book is unverified, even if the numbers look like a large loss. A verified book over authorized collateral, or a verified drawdown past the cap, latches the kill switch.
+24. `planReconciliation(["local-only", "both"], ["both", "remote-only"])` splits matched, local-absent, and remote-only ids. Absence is not booked as realized P&L.
+25. No Solana localnet or fork was started. This environment has no validator. A fake fork would be a mock, so it was not added. Simulation and confirmation still call mainnet RPC only when a real ticket is requested.
+26. No mainnet transaction was broadcast in this pass. Delegated signing remains BLOCKED. Spot free cash is not shown.
+
+

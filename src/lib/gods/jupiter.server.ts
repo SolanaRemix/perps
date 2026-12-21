@@ -591,6 +591,41 @@ export type ChainReceipt = {
   err: string | null;
 };
 
+export async function simulateUnsignedTransaction(
+  txBase64: string,
+  endpoint = MAINNET_RPC,
+): Promise<{ ok: boolean; detail: string; err: string | null; value: { err?: unknown } | null }> {
+  if (!txBase64 || txBase64.length < 32 || /seed|mnemonic|private/i.test(txBase64)) {
+    return {
+      ok: false,
+      detail: "Refusing to simulate that payload.",
+      err: "invalid payload",
+      value: { err: "invalid payload" },
+    };
+  }
+  try {
+    const gate = await checkMainnetRpc(endpoint);
+    if (!gate.ok) {
+      return { ok: false, detail: gate.detail, err: null, value: null };
+    }
+    const result = (await rpc(
+      "simulateTransaction",
+      [txBase64, { encoding: "base64", sigVerify: false, replaceRecentBlockhash: true, commitment: "processed" }],
+      endpoint,
+    )) as { value?: { err?: unknown } } | null;
+    const value = result?.value ?? null;
+    if (!value) return { ok: false, detail: "RPC returned no simulation value.", err: null, value: null };
+    if (value.err) {
+      const err = typeof value.err === "string" ? value.err : JSON.stringify(value.err);
+      return { ok: false, detail: err, err, value };
+    }
+    return { ok: true, detail: "Simulation returned no program error.", err: null, value };
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "Simulation request failed";
+    return { ok: false, detail, err: null, value: null };
+  }
+}
+
 export async function confirmMainnetSignature(signature: string, endpoint = MAINNET_RPC): Promise<ChainReceipt> {
   const gate = await checkMainnetRpc(endpoint);
   if (!gate.ok) throw new Error(gate.detail);

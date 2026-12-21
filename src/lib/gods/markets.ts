@@ -24,7 +24,7 @@ export const CLOSE_FEE_BPS = 6;
 export const MAINT_BPS = 20;
 
 /** Planning slippage used only inside historical studies. Live quotes use the user's cap. */
-export const PAPER_SLIPPAGE_BPS = 4;
+export const STUDY_SLIPPAGE_BPS = 4;
 
 export const ASSETS = ["SOL", "ETH", "BTC"] as const;
 export type Asset = (typeof ASSETS)[number];

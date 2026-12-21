@@ -294,6 +294,13 @@ export type DeskView = {
     unrealizedUsd: number | null;
     realizedUsd: number;
     reservedUsd: number;
+    drawdownPct: number | null;
+    account: {
+      verified: boolean;
+      equityUsd: number | null;
+      freeUsd: null;
+      label: string;
+    };
     source: string;
   };
   positions: PositionView[];
