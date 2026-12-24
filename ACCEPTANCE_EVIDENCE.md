@@ -40,5 +40,12 @@ Checked after the venue adapter. Not a claim that a mainnet order was filled.
 28. Server functions go through `authMiddleware`. With sign-in off and no `DATABASE_URL`, that middleware resolves `dev-user`. Wallet, order, position, policy, fee, billing, notification, and audit queries include that id. Sign-in was not switched on. Live execution remains BLOCKED.
 29. Unsigned orders older than 30 minutes are marked FAILED on that operator's tick. That is not a close and not a fill.
 
+## Instruction policy and balanced pilot
+
+30. A crafted legacy transaction whose first instruction is a system transfer is `hard` refused. A transaction whose only instruction is the Jupiter Perps program passes the allowlist. Garbage bytes are a hard refuse. `policy.test.ts`.
+31. `balancedLimits(1000)` returns 3x leverage, 6% drawdown, and a $20 daily loss cap. The Auto tab can stage that profile. Saving it does not arm the engine or sign.
+32. Paper, mock, and dry-run venue names still throw. No paper book was restored. Live execution remains BLOCKED. The Anchor IDL is not in this repo, so on-chain account decoding is not claimed.
+
+
 
 

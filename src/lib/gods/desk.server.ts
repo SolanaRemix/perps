@@ -21,6 +21,7 @@ import {
   type LivePosition,
 } from "./jupiter.server.ts";
 import { getVenue } from "./venue.ts";
+import { inspectTransaction } from "./instruction-policy.ts";
 import { ASSETS, LEVERAGE_SOURCE, STRATEGY_VERSION, type Asset, type StrategyId } from "./markets.ts";
 import { liquidationDistance } from "./risk.ts";
 import { PROVIDER_CATALOG, providerSpec } from "./providers.ts";
@@ -1304,15 +1305,16 @@ export async function proposeTrade(operatorId: string, input: {
     throw new Error("Quote moved more than 3% from the mark. Nothing was submitted.");
   }
   const simulation = await venue.simulate(result.serializedTxBase64);
-  if (!simulation.passed || simulation.executable) {
+  const instructions = inspectTransaction(result.serializedTxBase64);
+  if (!simulation.passed || simulation.executable || (instructions.hard && !instructions.ok)) {
     await recordIntent(sql, {
       kind: "jupiter_increase",
-      status: simulation.status,
+      status: !instructions.ok && instructions.hard ? "BLOCKED" : simulation.status,
       key: idempotencyKey,
-      detail: simulation.detail,
-      payload: { quote: result.quote, simulation: simulation.status },
+      detail: !instructions.ok && instructions.hard ? instructions.reason : simulation.detail,
+      payload: { quote: result.quote, simulation: simulation.status, instructions: instructions.reason },
     });
-    throw new Error(simulation.detail);
+    throw new Error(!instructions.ok && instructions.hard ? instructions.reason : simulation.detail);
   }
   await recordIntent(sql, {
     kind: "jupiter_increase",
@@ -1501,6 +1503,11 @@ export async function relaySigned(operatorId: string, input: { orderId: string; 
   const rows = await sql<Record<string, unknown>>`select kind from orders where id = ${input.orderId} and operator_id = ${currentOperator()}`;
   if (!rows[0]) throw new Error("Unknown order.");
   const kind = String(rows[0].kind);
+  const inspected = inspectTransaction(input.signedTxBase64.trim());
+  if (!inspected.ok) {
+    await audit(sql, "relay_refused", inspected.reason);
+    throw new Error(`${inspected.reason} Nothing was relayed.`);
+  }
   const action = kind.includes("decrease") || kind.includes("close")
     ? "decrease-position"
     : kind.includes("tpsl")

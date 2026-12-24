@@ -37,6 +37,7 @@ import {
   reviewEntry,
   type EntryRequest,
 } from "@/lib/gods/risk";
+import { balancedLimits } from "@/lib/gods/risk-profile";
 import { STRATEGY_CATALOG } from "@/lib/gods/strategies";
 import {
   HIGH_RISK_PHRASE,
@@ -744,7 +745,20 @@ function Auto(props: {
         <p className="mb-3 text-sm text-muted">{props.desk.authorization}</p>
         <p className="mb-3 text-sm text-muted">
           Arming approves signal intents only. The worker cannot sign, broadcast, or raise these limits.
+          Balanced pilot is 0.5% of authorized capital, a 3x ceiling, and a 6% drawdown. It does not enable signing.
         </p>
+        <button
+          type="button"
+          className={`${quietBtn} mb-3`}
+          onClick={() =>
+            set({
+              ...balancedLimits(props.policy.maxTradingCapitalUsd),
+              maxCollateralPerPositionUsd: Math.min(props.policy.maxCollateralPerPositionUsd, props.policy.maxTradingCapitalUsd),
+            })
+          }
+        >
+          Apply balanced pilot
+        </button>
         <div className="grid grid-cols-2 gap-2">
           <button type="button" className={primaryBtn} disabled={props.pending} onClick={props.onStart}>
             Resume

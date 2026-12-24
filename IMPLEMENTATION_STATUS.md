@@ -25,6 +25,8 @@ Repository: [SolanaRemix/perps](https://github.com/SolanaRemix/perps) `main`. Th
 | Startup reconciliation | IMPLEMENTED | `planReconciliation`, `reconciliation_runs` | Local-only / remote-only plan test | Absent local rows are closed without realized P&L | Requires a verified Jupiter position response. |
 | Margin and drawdown breakers | TESTED | `evaluateBreakers` | Unverified book does not trip; verified margin and drawdown do | Latches the existing kill switch | No trip when Jupiter positions are down. |
 | Kill switch | INTEGRATED | Home and Auto, `policy.emergency` | Emergency test plus authority rejection | Stops new risk. Clearing it does not arm the engine | Does not move collateral by itself. |
+| Instruction allowlist | TESTED | `instruction-policy.ts`, relay path in `desk.server.ts` | `policy.test.ts` denies a crafted system transfer and accepts a Perps-only instruction | Relay throws before `transaction/execute` when the review fails | Address-lookup transactions are refused rather than guessed. Not a fill. |
+| Balanced pilot caps | TESTED | `risk-profile.ts`, Auto tab | `balancedLimits(1000)` is 3x, 6% drawdown, $20 daily | Owner must save. Does not arm or sign | Not a performance result. |
 | Delegated signer / KMS | BLOCKED | `resolveVaultSigner`, `signer_authorizations` | Vault key id still returns `signer: null` | Private-key env names are refused | No KMS client is linked. Live execution stays BLOCKED. |
 
 Production-ready is not claimed. A constructed transaction is not an executed trade.
